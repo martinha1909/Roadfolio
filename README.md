@@ -1,0 +1,102 @@
+# Roadfolio
+
+Roadfolio is a personal road exploration atlas. This first milestone is an
+interactive online street map centred on Ottawa, Ontario. It runs in the
+browser and can be installed as a standalone web app.
+
+## Develop on the Linux VM
+
+Use Node.js 24 LTS with its bundled npm. Run these commands from the checkout:
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the URL printed by Vite. To test the map from Windows or a phone on the
+same LAN, start Vite with an external listener:
+
+```sh
+npm run dev -- --host 0.0.0.0
+```
+
+Open `http://<VM-LAN-IP>:5173` on the other device, using the port Vite prints.
+With bridged networking, use the VM's LAN address. With VirtualBox NAT
+(typically a guest address of `10.0.2.15`), add a
+[TCP port forwarding rule][virtualbox-nat] from host port 5173 to guest port
+5173. Use the Windows host's LAN address on the phone and bind the host rule
+to that interface. The VM and host firewalls need to allow access from the
+test devices.
+
+Try mouse drag and wheel zoom on Windows and swipe and pinch on the phone.
+Zoom out to the world and back in far enough to read Ottawa street names. The
+browser's Console and Network panels show JavaScript errors and map requests.
+
+## Build and test installation
+
+```sh
+npm run build
+npm run preview
+```
+
+The build type-checks the app and produces static files in `dist/`. The
+preview serves these files locally. Use the built app to test caching. The
+development server leaves the service worker disabled to keep edits visible
+immediately. On a desktop browser on the VM, the loopback preview is a secure
+context and can be used to inspect the manifest, service worker, and caches.
+
+For phone installation and offline startup, open the preview over HTTPS with a
+certificate the phone trusts. One option on a private LAN is [mkcert]. Generate
+a certificate for the address the phone will actually open:
+
+```sh
+mkdir -p private
+VM_IP=192.168.1.10 # Replace with the VM or forwarding host address.
+mkcert -cert-file private/roadfolio.pem -key-file private/roadfolio.key "$VM_IP"
+ROADFOLIO_TLS_CERT=private/roadfolio.pem ROADFOLIO_TLS_KEY=private/roadfolio.key \
+  npm run preview -- --host 0.0.0.0 --strictPort
+```
+
+Install and trust mkcert's public root certificate (`rootCA.pem`) on the
+phone as described in its [mobile instructions][mkcert-mobile]. Keep both
+private keys on the VM. Under VirtualBox NAT, forward TCP port 4173 as well
+and use the Windows host's LAN address for both the certificate and the URL.
+Open `https://<VM_IP>:4173` on the phone. A temporary HTTPS tunnel to the HTTP
+preview is another option if LAN HTTPS is unavailable.
+
+- In [Chrome on Android][android-install], open the browser menu and choose the
+  app install action.
+- In [Safari on iPhone][iphone-install], use **Add to Home Screen** and enable
+  **Open as Web App** where that switch is available.
+- Launch Roadfolio from the new icon. Confirm that it opens without the browser
+  address bar and that you can use the map while online. Give the shell time to
+  cache on the first online launch, then fully close Roadfolio, enable airplane
+  mode, and reopen it. The app should show its offline message.
+
+The service worker caches the app shell, including its JavaScript, styles,
+manifest, and icons. The base map is fetched online. If a rebuilt preview keeps
+showing a previous version, close every open Roadfolio tab and app window at
+that address, then reopen it so the waiting service worker can take over.
+
+## Map data and credit
+
+[MapLibre GL JS] renders the [OpenFreeMap] Liberty style and vector tiles
+directly in the browser. Map setup and the style URL live in `src/map.ts`.
+OpenFreeMap permits embedding its public service in websites and apps. The
+public service has no usage fee, registration, or API key and has no uptime
+guarantee. Geographic detail and freshness depend on the underlying dataset
+and style. The [service terms][ofm-terms] govern use of the public endpoint.
+
+Roadfolio leaves MapLibre's attribution control enabled to display the
+provider's credit for OpenMapTiles and OpenStreetMap. The underlying
+OpenStreetMap data is licensed under the [Open Database License][osm-license].
+
+[MapLibre GL JS]: https://maplibre.org/maplibre-gl-js/docs/
+[OpenFreeMap]: https://openfreemap.org/
+[ofm-terms]: https://openfreemap.org/tos/
+[osm-license]: https://www.openstreetmap.org/copyright
+[mkcert]: https://github.com/FiloSottile/mkcert
+[mkcert-mobile]: https://github.com/FiloSottile/mkcert#mobile-devices
+[virtualbox-nat]: https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/networkingdetails.html
+[android-install]: https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid
+[iphone-install]: https://support.apple.com/guide/iphone/iphea86e5236/ios

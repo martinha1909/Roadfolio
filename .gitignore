@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+.env
+.env.*
+*.local
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+private/
+exploration-data/

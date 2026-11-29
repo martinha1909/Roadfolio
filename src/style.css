@@ -1,0 +1,110 @@
+:root {
+  font-family: system-ui, -apple-system, sans-serif;
+  color: #18332b;
+  background: #eef2ed;
+  --map-inset: 1rem;
+  --panel-shadow: 0 2px 14px rgb(24 51 43 / 14%);
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  isolation: isolate;
+}
+
+#map {
+  position: absolute;
+  inset: 0;
+}
+
+.wordmark {
+  position: absolute;
+  top: calc(var(--map-inset) + env(safe-area-inset-top));
+  left: calc(var(--map-inset) + env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.45rem 0.85rem 0.45rem 0.45rem;
+  border: 1px solid #dce5de;
+  border-radius: 0.75rem;
+  background: #fff;
+  box-shadow: var(--panel-shadow);
+  pointer-events: none;
+}
+
+.wordmark img {
+  border-radius: 0.45rem;
+}
+
+.wordmark h1 {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.25;
+}
+
+.map-status,
+.no-script {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(25rem, calc(100% - 2rem));
+  margin: 0;
+  padding: 1rem 1.2rem;
+  transform: translate(-50%, -50%);
+  border: 1px solid #dce5de;
+  border-radius: 0.75rem;
+  background: #fff;
+  box-shadow: var(--panel-shadow);
+  text-align: center;
+}
+
+.map-status p {
+  margin: 0;
+}
+
+.map-status button {
+  min-height: 44px;
+  margin-top: 0.75rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: #174c41;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.maplibregl-ctrl-top-right {
+  top: calc(var(--map-inset) + env(safe-area-inset-top));
+  right: calc(var(--map-inset) + env(safe-area-inset-right));
+}
+
+.maplibregl-ctrl-top-right .maplibregl-ctrl {
+  margin: 0;
+}
+
+.maplibregl-ctrl-bottom-right {
+  right: env(safe-area-inset-right);
+  bottom: env(safe-area-inset-bottom);
+}
+
+@media (pointer: coarse) {
+  .maplibregl-ctrl-group button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (scripting: none) {
+  .map-status {
+    display: none;
+  }
+}

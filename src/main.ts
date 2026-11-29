@@ -1,0 +1,60 @@
+import 'maplibre-gl/dist/maplibre-gl.css';
+import './style.css';
+
+const mapContainer = document.querySelector<HTMLElement>('#map')!;
+const statusPanel = document.querySelector<HTMLElement>('#map-status')!;
+const statusMessage = document.querySelector<HTMLElement>('#map-message')!;
+const retryButton = document.querySelector<HTMLButtonElement>('#map-retry')!;
+let mapReady = false;
+
+function showStatus(message: string, retry = false): void {
+  statusMessage.textContent = message;
+  retryButton.hidden = !retry;
+  statusPanel.hidden = false;
+}
+
+function showMapUnavailable(): void {
+  if (navigator.onLine) {
+    showStatus('The online map couldn’t load.', true);
+  } else {
+    showStatus('You’re offline. Connect to the internet to load the map.');
+  }
+}
+
+retryButton.addEventListener('click', () => window.location.reload());
+window.addEventListener('offline', showMapUnavailable);
+window.addEventListener('online', () => {
+  if (mapReady) {
+    statusPanel.hidden = true;
+  } else {
+    showStatus('You’re back online. Try loading the map again.', true);
+  }
+});
+
+if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('./service-worker.js').catch((error: unknown) => {
+    console.warn('Roadfolio could not register its service worker.', error);
+  });
+}
+
+if (navigator.onLine) {
+  try {
+    const { createMap } = await import('./map');
+    const map = createMap(mapContainer);
+    map.on('sourcedata', ({ coord }) => {
+      if (!mapReady && coord) {
+        mapReady = true;
+        if (navigator.onLine) statusPanel.hidden = true;
+      }
+    });
+    map.on('error', ({ error }) => {
+      console.warn('Roadfolio map error.', error);
+      if (!mapReady) showMapUnavailable();
+    });
+  } catch (error) {
+    console.error('Roadfolio could not start the map.', error);
+    showStatus('The map couldn’t start. Check that your browser supports WebGL.', true);
+  }
+} else {
+  showMapUnavailable();
+}

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#eef2ed">
+    <meta name="description" content="Roadfolio is a personal road exploration atlas.">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" type="image/png" href="./icons/icon-192.png">
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+    <title>Roadfolio</title>
+  </head>
+  <body>
+    <main>
+      <div id="map" role="region" aria-label="Interactive road map"></div>
+      <header class="wordmark">
+        <img src="./icons/icon-192.png" width="32" height="32" alt="">
+        <h1>Roadfolio</h1>
+      </header>
+      <section id="map-status" class="map-status" aria-label="Map status">
+        <p id="map-message" role="status">Loading map…</p>
+        <button id="map-retry" type="button" hidden>Retry</button>
+      </section>
+      <noscript>
+        <p class="no-script">Enable JavaScript to use Roadfolio.</p>
+      </noscript>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "name": "roadfolio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "packageManager": "npm@11.19.1",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build && node scripts/build-service-worker.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "maplibre-gl": "6.20.0"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  }
+}
