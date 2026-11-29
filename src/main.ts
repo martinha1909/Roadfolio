@@ -52,7 +52,9 @@ if (navigator.onLine) {
       console.warn('Roadfolio map error.', error);
       if (!mapReady) showMapUnavailable();
     });
-    initPlaceSearch(document.querySelector<HTMLFormElement>('#place-search')!, map);
+    map.once('style.load', () => {
+      initPlaceSearch(document.querySelector<HTMLFormElement>('#place-search')!, map);
+    });
   } catch (error) {
     console.error('Roadfolio could not start the map.', error);
     showStatus('The map couldn’t start. Check that your browser supports WebGL.', true);

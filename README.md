@@ -40,6 +40,16 @@ browser. Photon searches OpenStreetMap data and permits reasonable use of
 its public endpoint, with throttling for heavy use and no uptime guarantee.
 Place search requires an internet connection.
 
+Select a mapped road result to highlight its sections in blue and fit them on
+screen. Matches with the same name and municipality are grouped. Roadfolio
+includes connected sections with the same OpenStreetMap name and preserves
+gaps in the mapped geometry.
+
+Road geometry is fetched on selection from [Dresel's Overpass service]
+for Canada and the US and from [Private.coffee's Overpass service] elsewhere.
+These public services can be slow or unavailable when busy. Clear the search
+or select another result to remove the highlight.
+
 ## Build and test installation
 
 ```sh
@@ -102,6 +112,8 @@ OpenStreetMap data is licensed under the [Open Database License][osm-license].
 [MapLibre GL JS]: https://maplibre.org/maplibre-gl-js/docs/
 [OpenFreeMap]: https://openfreemap.org/
 [photon]: https://github.com/komoot/photon#demo-server
+[Dresel's Overpass service]: https://ovp.dresel.systems/en/
+[Private.coffee's Overpass service]: https://overpass.private.coffee/
 [ofm-terms]: https://openfreemap.org/tos/
 [osm-license]: https://www.openstreetmap.org/copyright
 [mkcert]: https://github.com/FiloSottile/mkcert

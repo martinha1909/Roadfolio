@@ -1,4 +1,5 @@
 import type { Map } from 'maplibre-gl';
+import { fetchRoadShape, setRoadHighlight } from './road-highlight';
 
 type Coordinates = [longitude: number, latitude: number];
 
@@ -7,6 +8,7 @@ type Place = {
   detail: string;
   center: Coordinates;
   zoom: number;
+  road?: { wayIds: number[]; countryCode?: string };
   bounds?: [southwest: Coordinates, northeast: Coordinates];
 };
 
@@ -20,7 +22,11 @@ type PhotonFeature = {
     city?: string;
     state?: string;
     country?: string;
+    countrycode?: string;
     extent?: number[];
+    osm_type?: string;
+    osm_key?: string;
+    osm_id?: number;
   };
 };
 
@@ -42,7 +48,8 @@ function parsePlaces(features: PhotonFeature[]): Place[] {
     const [longitude, latitude] = geometry.coordinates;
     if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) continue;
 
-    const { type, name, street, housenumber, city, state, country, extent } = properties;
+    const { type, name, street, housenumber, city, state, country, countrycode, extent } = properties;
+    const { osm_type, osm_key, osm_id } = properties;
     const title = name || [street, housenumber].filter(Boolean).join(' ') || city;
     if (!title) continue;
     const detail = [...new Set([city, state, country])]
@@ -55,7 +62,20 @@ function parsePlaces(features: PhotonFeature[]): Place[] {
       && west < east && south < north ? [[west, south], [east, north]] : undefined;
 
     const zoom = type && Object.hasOwn(placeZooms, type) ? placeZooms[type] : 15;
-    places.push({ name: title, detail, center: [longitude, latitude], zoom, bounds });
+    const roadWayId = osm_type === 'W' && (type === 'street' || osm_key === 'highway')
+      && typeof osm_id === 'number' && osm_id > 0 && Number.isSafeInteger(osm_id) ? osm_id : undefined;
+
+    if (roadWayId !== undefined && city) {
+      const match = places.find((place) => place.road && place.road.countryCode === countrycode
+        && place.name === title && place.detail === detail);
+      if (match?.road) {
+        if (!match.road.wayIds.includes(roadWayId)) match.road.wayIds.push(roadWayId);
+        continue;
+      }
+    }
+
+    const road = roadWayId === undefined ? undefined : { wayIds: [roadWayId], countryCode: countrycode };
+    places.push({ name: title, detail, center: [longitude, latitude], zoom, bounds, road });
   }
   return places;
 }
@@ -83,10 +103,48 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     message.textContent = '';
   }
 
-  function select(place: Place): void {
+  async function lookup(
+    status: string,
+    failure: string,
+    timeoutMs: number,
+    load: (signal: AbortSignal) => Promise<void>,
+  ): Promise<void> {
+    const controller = new AbortController();
+    request = controller;
+    message.textContent = status;
+    const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      await load(controller.signal);
+    } catch {
+      if (request === controller) message.textContent = failure;
+    } finally {
+      window.clearTimeout(timeout);
+      if (request === controller) request = undefined;
+    }
+  }
+
+  async function select(place: Place): Promise<void> {
     dismiss();
+    setRoadHighlight(map);
     input.value = place.detail ? `${place.name}, ${place.detail}` : place.name;
     input.blur();
+
+    if (place.road) {
+      const { wayIds, countryCode } = place.road;
+      await lookup('Loading road…', 'Couldn’t load the road highlight. Try again.', 22000, async (signal) => {
+        const road = await fetchRoadShape(wayIds, place.name, countryCode, signal);
+        signal.throwIfAborted();
+        if (!road) {
+          message.textContent = 'No mapped road shape was found.';
+          return;
+        }
+        setRoadHighlight(map, road);
+        message.textContent = '';
+      });
+      return;
+    }
+
     if (place.bounds) {
       map.fitBounds(place.bounds, { padding: 40, maxZoom: 16 });
     } else {
@@ -102,19 +160,14 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
       return;
     }
 
-    const controller = new AbortController();
-    request = controller;
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
-    message.textContent = 'Searching…';
-
-    try {
+    await lookup('Searching…', 'Place search is unavailable. Try again.', 10000, async (signal) => {
       const url = new URL('https://photon.komoot.io/api/');
       url.search = new URLSearchParams({ q: query, limit: '5' }).toString();
-      const response = await fetch(url, { signal: controller.signal });
+      const response = await fetch(url, { signal });
       if (!response.ok) throw new Error(`Photon returned HTTP ${response.status}`);
       const data = await response.json() as { features?: PhotonFeature[] } | null;
       if (!Array.isArray(data?.features)) throw new Error('Invalid Photon response');
-      if (request !== controller) return;
+      signal.throwIfAborted();
 
       places = parsePlaces(data.features);
       if (places.length === 0) {
@@ -133,24 +186,21 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
           detail.textContent = place.detail;
           option.append(detail);
         }
-        option.addEventListener('click', () => select(place));
+        option.addEventListener('click', () => void select(place));
         return option;
       });
       message.textContent = '';
       results.replaceChildren(...options);
       results.hidden = false;
       input.setAttribute('aria-expanded', 'true');
-    } catch {
-      if (request === controller) message.textContent = 'Place search is unavailable. Try again.';
-    } finally {
-      window.clearTimeout(timeout);
-      if (request === controller) request = undefined;
-    }
+    });
   }
 
   function queueSearch(): void {
     dismiss();
-    if (input.value.trim().length >= 3) {
+    const queryLength = input.value.trim().length;
+    if (queryLength === 0) setRoadHighlight(map);
+    if (queryLength >= 3) {
       timer = window.setTimeout(() => {
         timer = undefined;
         void search();
@@ -167,7 +217,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (places.length) {
-      select(places[Math.max(0, activeIndex)]);
+      void select(places[Math.max(0, activeIndex)]);
     } else {
       window.clearTimeout(timer);
       timer = undefined;
@@ -198,12 +248,15 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   });
 
   document.addEventListener('pointerdown', (event) => {
-    if (!event.composedPath().includes(form)) dismiss();
+    if (!event.composedPath().includes(form) && (!request || document.activeElement === input)) dismiss();
   });
 
   window.addEventListener('offline', () => {
+    const wasLoading = request !== undefined;
     dismiss();
-    if (document.activeElement === input) message.textContent = 'Connect to the internet to search for places.';
+    if (wasLoading || document.activeElement === input) {
+      message.textContent = 'Connect to the internet to search for places.';
+    }
   });
   window.addEventListener('online', () => {
     message.textContent = '';
