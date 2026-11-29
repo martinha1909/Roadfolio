@@ -1,5 +1,6 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
+import { initPlaceSearch } from './place-search';
 
 const mapContainer = document.querySelector<HTMLElement>('#map')!;
 const statusPanel = document.querySelector<HTMLElement>('#map-status')!;
@@ -51,6 +52,7 @@ if (navigator.onLine) {
       console.warn('Roadfolio map error.', error);
       if (!mapReady) showMapUnavailable();
     });
+    initPlaceSearch(document.querySelector<HTMLFormElement>('#place-search')!, map);
   } catch (error) {
     console.error('Roadfolio could not start the map.', error);
     showStatus('The map couldn’t start. Check that your browser supports WebGL.', true);

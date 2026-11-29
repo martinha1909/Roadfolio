@@ -32,6 +32,14 @@ Try mouse drag and wheel zoom on Windows and swipe and pinch on the phone.
 Zoom out to the world and back in far enough to read Ottawa street names. The
 browser's Console and Network panels show JavaScript errors and map requests.
 
+## Place search
+
+Type at least three characters in the search box and select a match. Search
+uses [Photon's public service][photon] and sends the query directly from the
+browser. Photon searches OpenStreetMap data and permits reasonable use of
+its public endpoint, with throttling for heavy use and no uptime guarantee.
+Place search requires an internet connection.
+
 ## Build and test installation
 
 ```sh
@@ -93,6 +101,7 @@ OpenStreetMap data is licensed under the [Open Database License][osm-license].
 
 [MapLibre GL JS]: https://maplibre.org/maplibre-gl-js/docs/
 [OpenFreeMap]: https://openfreemap.org/
+[photon]: https://github.com/komoot/photon#demo-server
 [ofm-terms]: https://openfreemap.org/tos/
 [osm-license]: https://www.openstreetmap.org/copyright
 [mkcert]: https://github.com/FiloSottile/mkcert
