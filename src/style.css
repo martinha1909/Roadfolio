@@ -62,6 +62,7 @@ main {
 }
 
 .place-search input,
+.kilometre-mode,
 #place-results-panel,
 #place-search-message:not(:empty) {
   box-sizing: border-box;
@@ -83,7 +84,8 @@ main {
   font: inherit;
 }
 
-.place-search input:focus-visible {
+.place-search input:focus-visible,
+.kilometre-mode select:focus-visible {
   outline: 2px solid #174c41;
   outline-offset: 2px;
 }
@@ -104,6 +106,43 @@ main {
 
 #place-clear:hover {
   background: #eef2ed;
+}
+
+.kilometre-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.kilometre-mode {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding-inline: 0.75rem 0.35rem;
+  font-size: 0.875rem;
+}
+
+.kilometre-mode select {
+  min-height: 44px;
+  padding-inline: 0.25rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.kilometre-fields:not([hidden]) {
+  display: flex;
+  flex: 1 1 10rem;
+  gap: 0.4rem;
+}
+
+.kilometre-fields input {
+  min-width: 0;
+  padding-inline: 0.65rem;
 }
 
 #place-results-panel,
@@ -191,7 +230,7 @@ main {
   gap: 0.5rem;
 }
 
-.road-surfaces,
+.road-filters,
 .map-view-toggle,
 .landscape-legend {
   border: 1px solid #dce5de;
@@ -200,17 +239,17 @@ main {
   box-shadow: var(--panel-shadow);
 }
 
-.road-surfaces,
+.road-filters,
 .map-view-toggle {
   pointer-events: auto;
 }
 
-.road-surfaces {
+.road-filters {
   min-width: 10rem;
 }
 
-.road-surfaces summary,
-.road-surfaces label,
+.road-filters summary,
+.road-filters label,
 .map-view-toggle {
   box-sizing: border-box;
   min-height: 44px;
@@ -218,7 +257,7 @@ main {
   cursor: pointer;
 }
 
-.road-surfaces summary,
+.road-filters summary,
 .map-view-toggle {
   font-weight: 600;
 }
@@ -260,18 +299,18 @@ main {
   content: '';
 }
 
-.road-surfaces[open] label {
+.road-filters[open] label {
   display: flex;
   align-items: center;
   gap: 0.55rem;
 }
 
-.road-surfaces input {
+.road-filters input {
   margin: 0;
   accent-color: #174c41;
 }
 
-.road-surfaces label::before {
+.road-filters label::before {
   order: 1;
   width: 1rem;
   height: 0.5rem;
@@ -280,6 +319,17 @@ main {
   border-radius: 0.25rem;
   background: var(--road-color);
   content: '';
+}
+
+.road-filters .road-access-option {
+  border-top: 1px solid #dce5de;
+}
+
+.road-filters .road-access-option::before {
+  height: 0;
+  border: 0;
+  border-top: 3px dashed var(--road-color);
+  border-radius: 0;
 }
 
 .map-status,

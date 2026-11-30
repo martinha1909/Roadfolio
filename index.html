@@ -25,6 +25,23 @@
               autocomplete="off" enterkeyhint="search" placeholder="Search for a place">
             <button id="place-clear" type="button" aria-label="Clear search" hidden><span aria-hidden="true">×</span></button>
           </div>
+          <div class="kilometre-filter">
+            <label class="kilometre-mode">
+              Kilometres
+              <select id="kilometre-mode">
+                <option value="off">Off</option>
+                <option value="at">At</option>
+                <option value="range">Range</option>
+              </select>
+            </label>
+            <div id="kilometre-fields" class="kilometre-fields" hidden>
+              <input id="kilometre-start" type="text" inputmode="decimal" enterkeyhint="search" autocomplete="off"
+                aria-label="Kilometre" placeholder="Kilometre" disabled>
+              <input id="kilometre-end" type="text" inputmode="decimal" enterkeyhint="search" autocomplete="off"
+                aria-label="End kilometre" placeholder="End km" hidden disabled>
+            </div>
+          </div>
+          <button type="submit" hidden>Search</button>
           <div id="place-results-panel" hidden>
             <p id="place-recent-heading" aria-hidden="true" hidden>Recent searches</p>
             <ul id="place-results" role="listbox" aria-label="Matching places"></ul>
@@ -35,11 +52,12 @@
       <div id="map-options" class="map-options">
         <ul id="landscape-legend" class="landscape-legend" aria-label="Landscape legend" hidden></ul>
         <div class="map-option-buttons">
-          <details id="road-surfaces" class="road-surfaces" hidden>
-            <summary>Road surface</summary>
+          <details id="road-filters" class="road-filters" hidden>
+            <summary>Road filters</summary>
             <label><input type="checkbox" value="paved" checked>Paved</label>
             <label><input type="checkbox" value="unpaved" checked>Unpaved</label>
             <label><input type="checkbox" value="unknown" checked>Unknown surface</label>
+            <label class="road-access-option"><input type="checkbox" value="no-public-access" checked>No public access</label>
           </details>
           <button id="terrain-toggle" class="map-view-toggle" type="button" aria-pressed="false" hidden>Terrain</button>
           <button id="landscape-toggle" class="map-view-toggle" type="button" aria-pressed="false" hidden>Landscape</button>

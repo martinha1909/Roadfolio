@@ -1,6 +1,8 @@
 import type { GeoJSONSource, Map } from 'maplibre-gl';
+import type { Coordinates } from './overpass';
 
-export const searchLabelId = 'roadfolio-search-label';
+const searchLabelId = 'roadfolio-search-label';
+export const searchPinId = 'roadfolio-search-pin';
 const labelFont = ['Noto Sans Regular'];
 
 export function addNaturalAreaLabels(map: Map): void {
@@ -31,24 +33,38 @@ export function addNaturalAreaLabels(map: Map): void {
   }, firstPlaceLabel?.id);
 }
 
-export function setSearchLabel(map: Map, place?: { name: string; center: [number, number] }): void {
+export function setSearchLabels(
+  map: Map,
+  labels: readonly { name: string; center: Coordinates; pin?: boolean }[] = [],
+): void {
   const source = map.getSource<GeoJSONSource>(searchLabelId);
-  if (!place) {
-    source?.setData({ type: 'FeatureCollection', features: [] });
-    return;
-  }
-
-  const label = {
-    type: 'Feature' as const,
-    geometry: { type: 'Point' as const, coordinates: place.center },
-    properties: { name: place.name },
+  const data = {
+    type: 'FeatureCollection' as const,
+    features: labels.map(({ name, center, pin }) => ({
+      type: 'Feature' as const,
+      geometry: { type: 'Point' as const, coordinates: center },
+      properties: { name, pin: pin ?? false },
+    })),
   };
   if (source) {
-    source.setData(label);
+    source.setData(data);
     return;
   }
+  if (labels.length === 0) return;
 
-  map.addSource(searchLabelId, { type: 'geojson', data: label });
+  map.addSource(searchLabelId, { type: 'geojson', data });
+  map.addLayer({
+    id: searchPinId,
+    type: 'circle',
+    source: searchLabelId,
+    filter: ['==', ['get', 'pin'], true],
+    paint: {
+      'circle-color': '#156ddd',
+      'circle-radius': 6,
+      'circle-stroke-color': '#fff',
+      'circle-stroke-width': 2,
+    },
+  });
   map.addLayer({
     id: searchLabelId,
     type: 'symbol',
@@ -59,6 +75,7 @@ export function setSearchLabel(map: Map, place?: { name: string; center: [number
       'text-size': 16,
       'text-max-width': 15,
       'text-allow-overlap': true,
+      'text-offset': ['case', ['get', 'pin'], ['literal', [0, 1.35]], ['literal', [0, 0]]],
     },
     paint: {
       'text-color': '#174c41',

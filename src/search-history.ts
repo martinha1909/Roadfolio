@@ -10,11 +10,15 @@ function isCoordinatePair(value: unknown): boolean {
 
 function isStoredPlace(value: unknown): value is Place {
   if (!value || typeof value !== 'object') return false;
-  const { name, detail, category, center, zoom, bounds, road } = value as Partial<Place>;
+  const { name, detail, category, center, zoom, bounds, road, kilometres } = value as Partial<Place>;
   if (typeof name !== 'string' || !name || typeof detail !== 'string') return false;
   if (category !== undefined && typeof category !== 'string') return false;
   if (!isCoordinatePair(center) || !Number.isFinite(zoom)) return false;
   if (bounds !== undefined && !(Array.isArray(bounds) && bounds.length === 2 && bounds.every(isCoordinatePair))) {
+    return false;
+  }
+  if (kilometres !== undefined && (!road || !kilometres || !Number.isFinite(kilometres.start) || kilometres.start < 0
+    || (kilometres.end !== undefined && (!Number.isFinite(kilometres.end) || kilometres.end < 0)))) {
     return false;
   }
   if (road === undefined) return true;
@@ -41,7 +45,8 @@ export function createSearchHistory() {
 
   function remember(place: Place): void {
     const others = list().filter(previous => previous.name !== place.name || previous.detail !== place.detail
-      || previous.center[0] !== place.center[0] || previous.center[1] !== place.center[1]);
+      || previous.center[0] !== place.center[0] || previous.center[1] !== place.center[1]
+      || previous.kilometres?.start !== place.kilometres?.start || previous.kilometres?.end !== place.kilometres?.end);
     recent = [place, ...others].slice(0, historyLimit);
     if (canWrite) {
       try {

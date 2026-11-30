@@ -114,6 +114,12 @@ Roadfolio leaves MapLibre's attribution control enabled to display the
 provider's credit for OpenMapTiles and OpenStreetMap. The underlying
 OpenStreetMap data is licensed under the [Open Database License][osm-license].
 
+The **Road filters** menu shows mapped road surfaces and **No public access**.
+Dark red dashes mark stretches that the tiles flag as private or restricted.
+The checkbox hides those stretches without changing the surface filters.
+Roads with unknown access stay visible. These markings describe mapped access
+restrictions. Gate status and passenger-car suitability require other data.
+
 The **Terrain** toggle adds hill shading and elevation contours in meters over
 the same map. When enabled, Roadfolio fetches elevation tiles from [Mapterhorn]
 and generates contours in a browser worker using `maplibre-contour`. The public
@@ -127,10 +133,27 @@ mapped land cover and land use. Coverage and detail vary by location and zoom.
 Switch between Terrain and Landscape over the same area, or click the active
 view again to return to the standard map.
 
+## Kilometre-marker search
+
+Enter a road name and set **Kilometres** to **At** for a single point or
+**Range** for start and end points. For example, search for `Chemin du Baskatong`
+with a range from 10 to 13.5. Select the matching road to pin the point or
+highlight the requested stretch. Set the filter to **Off** for regular search.
+The search uses OpenStreetMap road geometry and mapped markers through Overpass.
+For the Ferme-Neuve approach to Montagne du Diable, it also uses the park's
+[published map][baskatong-map] and [directions][baskatong-directions] to locate
+km 10 approximately and km 16 at the Windigo junction.
+
+Estimates follow the mapped road between known references and are marked on the
+map. Search coverage depends on the route and available markers. Where a route
+or its numbering is ambiguous, Roadfolio reports that it cannot resolve it.
+
 [MapLibre GL JS]: https://maplibre.org/maplibre-gl-js/docs/
 [OpenFreeMap]: https://openfreemap.org/
 [Mapterhorn]: https://mapterhorn.com/faq/
 [mapterhorn-attribution]: https://mapterhorn.com/attribution/
+[baskatong-map]: https://www.parcmontagnedudiable.com/wp-content/uploads/2016/12/carte_pedestre.pdf
+[baskatong-directions]: https://www.parcmontagnedudiable.com/en/getting-there/
 [photon]: https://github.com/komoot/photon#demo-server
 [Dresel's Overpass service]: https://ovp.dresel.systems/en/
 [Private.coffee's Overpass service]: https://overpass.private.coffee/

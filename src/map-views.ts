@@ -1,6 +1,9 @@
 import { addProtocol, type Map } from 'maplibre-gl';
 import contour from 'maplibre-contour';
 
+type MapView = 'standard' | 'terrain' | 'landscape';
+
+const viewStorageKey = 'roadfolio:map-view';
 const elevationId = 'roadfolio-elevation';
 const contourId = 'roadfolio-contours';
 const hillshadeId = 'roadfolio-hillshade';
@@ -116,19 +119,22 @@ export function initMapViews(controls: HTMLElement, map: Map): void {
   const terrainButton = controls.querySelector<HTMLButtonElement>('#terrain-toggle')!;
   const landscapeButton = controls.querySelector<HTMLButtonElement>('#landscape-toggle')!;
   const legend = controls.querySelector<HTMLUListElement>('#landscape-legend')!;
-  let activeView: 'terrain' | 'landscape' | undefined;
+  const landscapeAvailable = map.getSource('openmaptiles')?.type === 'vector';
+  let activeView: MapView = 'standard';
 
-  function toggleView(view: 'terrain' | 'landscape'): void {
-    activeView = activeView === view ? undefined : view;
+  function applyView(view: MapView): void {
+    activeView = view;
     const showContours = activeView === 'terrain';
     const showLandscape = activeView === 'landscape';
 
-    if (!map.getLayer(hillshadeId)) addTerrain(map);
+    if (view !== 'standard' && !map.getLayer(hillshadeId)) addTerrain(map);
     if (showLandscape && !map.getLayer(landCoverId)) addLandscape(map);
 
-    map.setLayoutProperty(hillshadeId, 'visibility', activeView ? 'visible' : 'none');
-    for (const layer of [contourId, contourLabelId]) {
-      map.setLayoutProperty(layer, 'visibility', showContours ? 'visible' : 'none');
+    if (map.getLayer(hillshadeId)) {
+      map.setLayoutProperty(hillshadeId, 'visibility', view === 'standard' ? 'none' : 'visible');
+      for (const layer of [contourId, contourLabelId]) {
+        map.setLayoutProperty(layer, 'visibility', showContours ? 'visible' : 'none');
+      }
     }
     if (map.getLayer(landCoverId)) {
       for (const layer of [landCoverId, developedId]) {
@@ -141,16 +147,36 @@ export function initMapViews(controls: HTMLElement, map: Map): void {
     legend.hidden = !showLandscape;
   }
 
+  function toggleView(view: 'terrain' | 'landscape'): void {
+    applyView(activeView === view ? 'standard' : view);
+    try {
+      localStorage.setItem(viewStorageKey, activeView);
+    } catch {
+      // The view remains usable when browser storage is unavailable.
+    }
+  }
+
   terrainButton.addEventListener('click', () => toggleView('terrain'));
   terrainButton.hidden = false;
 
-  if (map.getSource('openmaptiles')?.type !== 'vector') return;
-  for (const [label, color] of Object.entries(landscapeColors)) {
-    const item = document.createElement('li');
-    item.textContent = label;
-    item.style.setProperty('--landscape-color', color);
-    legend.append(item);
+  if (landscapeAvailable) {
+    for (const [label, color] of Object.entries(landscapeColors)) {
+      const item = document.createElement('li');
+      item.textContent = label;
+      item.style.setProperty('--landscape-color', color);
+      legend.append(item);
+    }
+    landscapeButton.addEventListener('click', () => toggleView('landscape'));
+    landscapeButton.hidden = false;
   }
-  landscapeButton.addEventListener('click', () => toggleView('landscape'));
-  landscapeButton.hidden = false;
+
+  let savedView: string | null = null;
+  try {
+    savedView = localStorage.getItem(viewStorageKey);
+  } catch {
+    // Keep the standard view when browser storage is unavailable.
+  }
+  if (savedView === 'terrain' || (savedView === 'landscape' && landscapeAvailable)) {
+    applyView(savedView);
+  }
 }

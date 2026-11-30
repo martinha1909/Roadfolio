@@ -1,9 +1,9 @@
 import type { Map } from 'maplibre-gl';
-import { setSearchLabel } from './map-labels';
-import { fetchRoadShape, setRoadHighlight } from './road-highlight';
+import { setSearchLabels } from './map-labels';
+import { fetchRoadShape, roadShapeFromLines, setRoadHighlight } from './road-highlight';
+import { fetchRoadKilometres, findPublishedRoad, formatKilometres, type KilometreRange } from './road-kilometres';
 import { createSearchHistory } from './search-history';
-
-type Coordinates = [longitude: number, latitude: number];
+import type { Coordinates } from './overpass';
 
 export type Place = {
   name: string;
@@ -12,6 +12,7 @@ export type Place = {
   center: Coordinates;
   zoom: number;
   road?: { wayIds: number[]; countryCode?: string };
+  kilometres?: KilometreRange;
   bounds?: [southwest: Coordinates, northeast: Coordinates];
 };
 
@@ -107,9 +108,23 @@ function parsePlaces(features: PhotonFeature[]): Place[] {
   return places;
 }
 
+function resultName(place: Place): string {
+  return place.kilometres ? `${place.name} ${formatKilometres(place.kilometres)}` : place.name;
+}
+
+function parseKilometre(value: string): number | undefined {
+  if (!/^\d+(?:[.,]\d+)?$/.test(value.trim())) return;
+  const kilometre = Number(value.replace(',', '.'));
+  if (Number.isFinite(kilometre)) return kilometre;
+}
+
 export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   const input = form.querySelector<HTMLInputElement>('#place-query')!;
   const clearButton = form.querySelector<HTMLButtonElement>('#place-clear')!;
+  const kilometreMode = form.querySelector<HTMLSelectElement>('#kilometre-mode')!;
+  const kilometreFields = form.querySelector<HTMLElement>('#kilometre-fields')!;
+  const startField = form.querySelector<HTMLInputElement>('#kilometre-start')!;
+  const endField = form.querySelector<HTMLInputElement>('#kilometre-end')!;
   const panel = form.querySelector<HTMLElement>('#place-results-panel')!;
   const results = form.querySelector<HTMLUListElement>('#place-results')!;
   const recentHeading = form.querySelector<HTMLElement>('#place-recent-heading')!;
@@ -119,6 +134,19 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   let request: AbortController | undefined;
   let places: Place[] = [];
   let activeIndex = -1;
+
+  function updateKilometreFields(): void {
+    const enabled = kilometreMode.value !== 'off';
+    const range = kilometreMode.value === 'range';
+    kilometreFields.hidden = !enabled;
+    startField.disabled = !enabled;
+    startField.placeholder = range ? 'Start km' : 'Kilometre';
+    startField.setAttribute('aria-label', range ? 'Start kilometre' : 'Kilometre');
+    endField.hidden = !range;
+    endField.disabled = !range;
+    input.placeholder = enabled ? 'Search for a road' : 'Search for a place';
+    input.setAttribute('aria-label', input.placeholder);
+  }
 
   function dismiss(): void {
     window.clearTimeout(timer);
@@ -158,12 +186,52 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   async function select(place: Place): Promise<void> {
     dismiss();
     setRoadHighlight(map);
-    setSearchLabel(map, place);
-    history.remember(place);
+    setSearchLabels(map, place.kilometres ? [] : [place]);
     input.value = place.detail ? `${place.name}, ${place.detail}` : place.name;
+    kilometreMode.value = place.kilometres?.end !== undefined ? 'range' : place.kilometres ? 'at' : 'off';
+    startField.value = place.kilometres ? String(place.kilometres.start) : '';
+    endField.value = place.kilometres?.end === undefined ? '' : String(place.kilometres.end);
+    updateKilometreFields();
     clearButton.hidden = false;
-    input.blur();
+    if (document.activeElement instanceof HTMLElement && form.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
 
+    if (place.road && place.kilometres) {
+      const { road, kilometres } = place;
+      await lookup('Locating kilometre markers…', 'Couldn’t check kilometre markers. Try again.', 22000, async (signal) => {
+        const result = await fetchRoadKilometres(road, place.name, kilometres, signal);
+        signal.throwIfAborted();
+        if ('issue' in result) {
+          message.textContent = result.issue === 'route'
+            ? 'Couldn’t identify a single signed route for this road.'
+            : 'There aren’t enough mapped kilometre references to locate this request.';
+          return;
+        }
+        setSearchLabels(map, result.points.map(({ kilometre, center, estimated }) => ({
+          name: `km ${kilometre}${estimated ? '\nEstimated' : ''}`,
+          center,
+          pin: true,
+        })));
+        if (result.line) {
+          const viewport = map.getContainer().getBoundingClientRect();
+          const controlsBottom = form.getBoundingClientRect().bottom - viewport.top;
+          setRoadHighlight(map, roadShapeFromLines([result.line]), {
+            top: Math.min(controlsBottom + 12, viewport.height / 2),
+            bottom: Math.min(110, viewport.height / 4),
+            left: 48,
+            right: 48,
+          });
+        } else {
+          map.flyTo({ center: result.points[0].center, zoom: 15 });
+        }
+        history.remember(place);
+        message.textContent = '';
+      });
+      return;
+    }
+
+    history.remember(place);
     if (place.road) {
       const { wayIds, countryCode } = place.road;
       await lookup('Loading road…', 'Couldn’t load the road highlight. Try again.', 22000, async (signal) => {
@@ -202,7 +270,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
       const heading = document.createElement('span');
       heading.className = 'place-result-heading';
       const name = document.createElement('span');
-      name.textContent = place.name;
+      name.textContent = resultName(place);
       heading.append(name);
       if (place.category) {
         const category = document.createElement('span');
@@ -230,7 +298,10 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
 
   function showRecentSearches(): void {
     if (!panel.hidden || timer !== undefined || request) return;
-    const recent = history.list();
+    const recent = history.list().filter(place => {
+      if (kilometreMode.value === 'off') return true;
+      return place.kilometres !== undefined && (place.kilometres.end !== undefined) === (kilometreMode.value === 'range');
+    });
     if (recent.length) showResults(recent, true);
   }
 
@@ -242,6 +313,23 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
       return;
     }
 
+    let kilometres: KilometreRange | undefined;
+    if (kilometreMode.value !== 'off') {
+      const start = parseKilometre(startField.value);
+      const range = kilometreMode.value === 'range';
+      const end = range ? parseKilometre(endField.value) : undefined;
+      if (start === undefined || (range && end === undefined)) {
+        message.textContent = range ? 'Enter valid start and end kilometres.' : 'Enter a valid kilometre.';
+        return;
+      }
+      kilometres = { start, end };
+      const publishedRoad = findPublishedRoad(query);
+      if (publishedRoad) {
+        showResults([{ ...publishedRoad, kilometres }]);
+        return;
+      }
+    }
+
     await lookup('Searching…', 'Place search is unavailable. Try again.', 10000, async (signal) => {
       const url = new URL('https://photon.komoot.io/api/');
       url.search = new URLSearchParams({ q: query, limit: '5' }).toString();
@@ -251,9 +339,16 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
       if (!Array.isArray(data?.features)) throw new Error('Invalid Photon response');
       signal.throwIfAborted();
 
-      const matches = parsePlaces(data.features);
+      let matches = parsePlaces(data.features);
+      if (kilometres) {
+        const name = query.split(',')[0].trim();
+        const matchesName = (place: Place) => place.name.localeCompare(name, undefined, { sensitivity: 'base' }) === 0;
+        const matchesPlace = matches.some(place => !place.road && matchesName(place));
+        matches = matches.filter(place => place.road && (!matchesPlace || matchesName(place)))
+          .map(place => ({ ...place, kilometres }));
+      }
       if (matches.length === 0) {
-        message.textContent = 'No matching places.';
+        message.textContent = kilometres ? 'No matching records.' : 'No matching places.';
         return;
       }
 
@@ -267,7 +362,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     const queryLength = input.value.trim().length;
     if (queryLength === 0) {
       setRoadHighlight(map);
-      setSearchLabel(map);
+      setSearchLabels(map);
       showRecentSearches();
     }
     if (queryLength >= 3) {
@@ -285,6 +380,12 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   input.addEventListener('input', (event) => {
     if (!(event as InputEvent).isComposing) queueSearch();
   });
+  kilometreMode.addEventListener('change', () => {
+    updateKilometreFields();
+    queueSearch();
+  });
+  startField.addEventListener('input', queueSearch);
+  endField.addEventListener('input', queueSearch);
   clearButton.addEventListener('click', () => {
     input.value = '';
     queueSearch();
@@ -339,5 +440,6 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     message.textContent = '';
   });
 
+  updateKilometreFields();
   form.hidden = false;
 }

@@ -1,7 +1,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import { initPlaceSearch } from './place-search';
-import { initRoadSurfaces } from './road-surfaces';
+import { initRoadFilters } from './road-filters';
 
 const mapContainer = document.querySelector<HTMLElement>('#map')!;
 const statusPanel = document.querySelector<HTMLElement>('#map-status')!;
@@ -58,7 +58,7 @@ if (navigator.onLine) {
     });
     map.once('style.load', () => {
       initPlaceSearch(document.querySelector<HTMLFormElement>('#place-search')!, map);
-      initRoadSurfaces(document.querySelector<HTMLDetailsElement>('#road-surfaces')!, map);
+      initRoadFilters(document.querySelector<HTMLDetailsElement>('#road-filters')!, map);
       initMapViews(document.querySelector<HTMLElement>('#map-options')!, map);
     });
   } catch (error) {
