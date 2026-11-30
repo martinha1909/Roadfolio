@@ -114,24 +114,23 @@ Roadfolio leaves MapLibre's attribution control enabled to display the
 provider's credit for OpenMapTiles and OpenStreetMap. The underlying
 OpenStreetMap data is licensed under the [Open Database License][osm-license].
 
-The **Road filters** menu shows mapped road surfaces and **No public access**.
+**Map controls** collapses the road legend and Terrain controls together.
+The road legend in the lower-left corner shows mapped surfaces and **No public access**.
+It opens on every page load. Select **Road legend** to collapse or expand it.
 Dark red dashes mark stretches that the tiles flag as private or restricted.
 The checkbox hides those stretches without changing the surface filters.
 Roads with unknown access stay visible. These markings describe mapped access
 restrictions. Gate status and passenger-car suitability require other data.
 
-The **Terrain** toggle adds hill shading and elevation contours in meters over
-the same map. When enabled, Roadfolio fetches elevation tiles from [Mapterhorn]
-and generates contours in a browser worker using `maplibre-contour`. The public
-elevation endpoint may be used in accordance with the original data licenses.
-The map links to the [elevation source credits][mapterhorn-attribution].
-Terrain needs an online connection, and elevation detail varies by region.
-
-**Landscape** combines the same hill shading with colors for mapped forest,
-farmland, and developed areas from the OpenFreeMap tiles. The colors show
-mapped land cover and land use. Coverage and detail vary by location and zoom.
-Switch between Terrain and Landscape over the same area, or click the active
-view again to return to the standard map.
+The **Terrain** toggle shows hill shading and colors for mapped forest,
+farmland, and developed areas. **Contours** adds elevation lines and labels
+in meters and starts off on each page load. The land
+cover and land use come from the OpenFreeMap tiles. Roadfolio fetches elevation
+tiles from [Mapterhorn] and generates contours in a browser worker using
+`maplibre-contour`. The public elevation endpoint may be used in accordance with
+the original data licenses. The map links to the [elevation source credits][mapterhorn-attribution].
+Coverage and detail vary by location and zoom. Roadfolio remembers whether
+Terrain is enabled.
 
 ## Kilometre-marker search
 

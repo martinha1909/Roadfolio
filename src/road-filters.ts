@@ -110,5 +110,6 @@ export function initRoadFilters(control: HTMLDetailsElement, map: MapLibreMap): 
       // The surface filters remain usable when browser storage is unavailable.
     }
   });
+  control.open = true;
   control.hidden = false;
 }

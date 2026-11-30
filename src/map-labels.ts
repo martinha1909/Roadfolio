@@ -1,9 +1,30 @@
-import type { GeoJSONSource, Map } from 'maplibre-gl';
+import type { ExpressionSpecification, GeoJSONSource, Map } from 'maplibre-gl';
 import type { Coordinates } from './overpass';
 
 const searchLabelId = 'roadfolio-search-label';
 export const searchPinId = 'roadfolio-search-pin';
 const labelFont = ['Noto Sans Regular'];
+
+const placeLabelSizes: Record<string, ExpressionSpecification> = {
+  label_other: ['interpolate', ['linear'], ['zoom'], 8, 11, 12, 14],
+  label_village: ['interpolate', ['linear'], ['zoom'], 9, 13, 12, 15],
+  label_town: ['interpolate', ['linear'], ['zoom'], 6, 12, 11, 16],
+  label_city: ['interpolate', ['linear'], ['zoom'], 4, 12, 7, 14, 11, 19],
+  label_city_capital: ['interpolate', ['linear'], ['zoom'], 4, 13, 7, 15, 11, 21],
+};
+
+export function stylePlaceLabels(map: Map): void {
+  for (const [id, size] of Object.entries(placeLabelSizes)) {
+    const layer = map.getLayer(id);
+    if (layer?.type !== 'symbol' || layer.sourceLayer !== 'place') continue;
+    map.setLayoutProperty(id, 'text-size', size);
+    map.setLayoutProperty(id, 'text-font', ['Noto Sans Bold']);
+    map.setPaintProperty(id, 'text-color', '#1e2b26');
+    map.setPaintProperty(id, 'text-halo-color', '#fff');
+    map.setPaintProperty(id, 'text-halo-width', 1.5);
+    map.setPaintProperty(id, 'text-halo-blur', 0.35);
+  }
+}
 
 export function addNaturalAreaLabels(map: Map): void {
   if (map.getSource('openmaptiles')?.type !== 'vector') return;

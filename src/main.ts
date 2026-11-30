@@ -59,7 +59,10 @@ if (navigator.onLine) {
     map.once('style.load', () => {
       initPlaceSearch(document.querySelector<HTMLFormElement>('#place-search')!, map);
       initRoadFilters(document.querySelector<HTMLDetailsElement>('#road-filters')!, map);
-      initMapViews(document.querySelector<HTMLElement>('#map-options')!, map);
+      const mapOptions = document.querySelector<HTMLDetailsElement>('#map-options')!;
+      initMapViews(mapOptions, map);
+      mapOptions.open = true;
+      mapOptions.hidden = false;
     });
   } catch (error) {
     console.error('Roadfolio could not start the map.', error);

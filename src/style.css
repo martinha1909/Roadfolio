@@ -216,11 +216,19 @@ main {
   left: calc(var(--map-inset) + env(safe-area-inset-left));
   right: calc(var(--map-inset) + env(safe-area-inset-right));
   z-index: 2;
+  pointer-events: none;
+}
+
+.map-options > summary {
+  width: fit-content;
+}
+
+.map-options[open] .map-options-content {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 0.5rem;
-  pointer-events: none;
+  margin-top: 0.5rem;
 }
 
 .map-option-buttons {
@@ -230,15 +238,17 @@ main {
   gap: 0.5rem;
 }
 
+.map-options > summary,
 .road-filters,
 .map-view-toggle,
-.landscape-legend {
+.terrain-options {
   border: 1px solid #dce5de;
   border-radius: 0.75rem;
   background: #fff;
   box-shadow: var(--panel-shadow);
 }
 
+.map-options > summary,
 .road-filters,
 .map-view-toggle {
   pointer-events: auto;
@@ -248,6 +258,7 @@ main {
   min-width: 10rem;
 }
 
+.map-options > summary,
 .road-filters summary,
 .road-filters label,
 .map-view-toggle {
@@ -257,6 +268,7 @@ main {
   cursor: pointer;
 }
 
+.map-options > summary,
 .road-filters summary,
 .map-view-toggle {
   font-weight: 600;
@@ -274,7 +286,7 @@ main {
   background: #174c41;
 }
 
-.landscape-legend:not([hidden]) {
+.terrain-legend:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem 0.7rem;
@@ -284,25 +296,46 @@ main {
   font-size: 0.8125rem;
 }
 
-.landscape-legend li {
+.terrain-legend li {
   display: flex;
   align-items: center;
   gap: 0.3rem;
 }
 
-.landscape-legend li::before {
+.terrain-legend li::before {
   width: 0.75rem;
   height: 0.75rem;
   border: 1px solid rgb(24 51 43 / 35%);
   border-radius: 0.2rem;
-  background: var(--landscape-color);
+  background: var(--land-cover-color);
   content: '';
 }
 
-.road-filters[open] label {
+.terrain-contours {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding-inline: 0.65rem;
+  font-size: 0.875rem;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.terrain-legend:not([hidden]) + .terrain-contours {
+  border-top: 1px solid #dce5de;
+}
+
+.terrain-contours input {
+  margin: 0;
+  accent-color: #174c41;
+}
+
+.road-filters label {
   display: flex;
   align-items: center;
   gap: 0.55rem;
+  font-size: 0.875rem;
 }
 
 .road-filters input {
@@ -312,7 +345,7 @@ main {
 
 .road-filters label::before {
   order: 1;
-  width: 1rem;
+  flex: 0 0 1.25rem;
   height: 0.5rem;
   margin-inline-start: auto;
   border: 1px solid rgb(24 51 43 / 35%);
@@ -330,6 +363,17 @@ main {
   border: 0;
   border-top: 3px dashed var(--road-color);
   border-radius: 0;
+}
+
+@media (max-height: 480px) and (min-width: 440px) {
+  .road-filters[open] .road-legend-items {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+  }
+
+  .road-filters .road-access-option {
+    border-top: 0;
+  }
 }
 
 .map-status,

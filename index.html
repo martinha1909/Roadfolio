@@ -49,20 +49,27 @@
           <p id="place-search-message" role="status"></p>
         </form>
       </header>
-      <div id="map-options" class="map-options">
-        <ul id="landscape-legend" class="landscape-legend" aria-label="Landscape legend" hidden></ul>
-        <div class="map-option-buttons">
-          <details id="road-filters" class="road-filters" hidden>
-            <summary>Road filters</summary>
-            <label><input type="checkbox" value="paved" checked>Paved</label>
-            <label><input type="checkbox" value="unpaved" checked>Unpaved</label>
-            <label><input type="checkbox" value="unknown" checked>Unknown surface</label>
-            <label class="road-access-option"><input type="checkbox" value="no-public-access" checked>No public access</label>
-          </details>
-          <button id="terrain-toggle" class="map-view-toggle" type="button" aria-pressed="false" hidden>Terrain</button>
-          <button id="landscape-toggle" class="map-view-toggle" type="button" aria-pressed="false" hidden>Landscape</button>
+      <details id="map-options" class="map-options" open hidden>
+        <summary>Map controls</summary>
+        <div class="map-options-content">
+          <div id="terrain-options" class="terrain-options" hidden>
+            <ul id="terrain-legend" class="terrain-legend" aria-label="Terrain land cover legend" hidden></ul>
+            <label class="terrain-contours"><input id="terrain-contours" type="checkbox">Contours</label>
+          </div>
+          <div class="map-option-buttons">
+            <details id="road-filters" class="road-filters" open hidden>
+              <summary>Road legend</summary>
+              <div class="road-legend-items">
+                <label><input type="checkbox" value="paved" checked>Paved</label>
+                <label><input type="checkbox" value="unpaved" checked>Unpaved</label>
+                <label><input type="checkbox" value="unknown" checked>Unknown surface</label>
+                <label class="road-access-option"><input type="checkbox" value="no-public-access" checked>No public access</label>
+              </div>
+            </details>
+            <button id="terrain-toggle" class="map-view-toggle" type="button" aria-pressed="false" hidden>Terrain</button>
+          </div>
         </div>
-      </div>
+      </details>
       <section id="map-status" class="map-status" aria-label="Map status">
         <p id="map-message" role="status">Loading map…</p>
         <button id="map-retry" type="button" hidden>Retry</button>

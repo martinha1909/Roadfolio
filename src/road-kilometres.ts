@@ -32,7 +32,7 @@ const baskatongMarkers: readonly Marker[] = [
 let lastRoad: { query: string; countryCode?: string; elements: OverpassElement[] } | undefined;
 
 export function findPublishedRoad(query: string) {
-  if (/^(?:(?:chemin|chem\.?|ch\.?)\s+(?:du\s+)?)?baskatong(?:\s*,?\s+ferme-neuve(?:\s*,?\s+(?:qc|québec|quebec))?)?$/i.test(query)) {
+  if (/^(?:(?:chemin|chem\.?|ch\.?)\s+(?:du\s+)?)?baskatong(?:\s*,?\s+ferme-neuve(?:\s*,?\s+(?:qc|québec|quebec))?(?:\s*,?\s+canada)?)?$/i.test(query)) {
     return baskatong;
   }
 }
