@@ -62,7 +62,7 @@ main {
 }
 
 .place-search input,
-#place-results,
+#place-results-panel,
 #place-search-message:not(:empty) {
   box-sizing: border-box;
   border: 1px solid #dce5de;
@@ -71,10 +71,14 @@ main {
   box-shadow: var(--panel-shadow);
 }
 
+.place-search-field {
+  position: relative;
+}
+
 .place-search input {
   width: 100%;
   min-height: 44px;
-  padding: 0.55rem 0.85rem;
+  padding: 0.55rem 44px 0.55rem 0.85rem;
   color: inherit;
   font: inherit;
 }
@@ -84,7 +88,25 @@ main {
   outline-offset: 2px;
 }
 
-#place-results,
+#place-clear {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 44px;
+  border: 0;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: #486159;
+  font: inherit;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+#place-clear:hover {
+  background: #eef2ed;
+}
+
+#place-results-panel,
 #place-search-message {
   position: absolute;
   top: calc(100% + 0.4rem);
@@ -95,8 +117,17 @@ main {
 #place-results {
   max-height: min(18rem, 40dvh);
   overflow-y: auto;
+  margin: 0;
   padding: 0.25rem;
   list-style: none;
+}
+
+#place-recent-heading {
+  margin: 0;
+  padding: 0.65rem 0.9rem 0;
+  color: #486159;
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 #place-results li {

@@ -34,9 +34,12 @@ browser's Console and Network panels show JavaScript errors and map requests.
 
 ## Place search
 
-Type at least three characters in the search box and select a match. Search
-uses [Photon's public service][photon] and sends the query directly from the
-browser. Photon searches OpenStreetMap data and permits reasonable use of
+Type at least three characters in the search box and select a match to show its
+name on the map. Click the search box again to revisit up to five recent
+selections stored in your browser. Use **×** to clear the field and map
+selection. Search uses
+[Photon's public service][photon] and sends the query directly from the browser.
+Photon searches OpenStreetMap data and permits reasonable use of
 its public endpoint, with throttling for heavy use and no uptime guarantee.
 Place search requires an internet connection.
 
@@ -99,7 +102,9 @@ that address, then reopen it so the waiting service worker can take over.
 ## Map data and credit
 
 [MapLibre GL JS] renders the [OpenFreeMap] Liberty style and vector tiles
-directly in the browser. Map setup and the style URL live in `src/map.ts`.
+directly in the browser. From zoom level 8, Roadfolio also labels protected
+areas whose names are available in those tiles. Map setup and the style URL
+live in `src/map.ts`.
 OpenFreeMap permits embedding its public service in websites and apps. The
 public service has no usage fee, registration, or API key and has no uptime
 guarantee. Geographic detail and freshness depend on the underlying dataset

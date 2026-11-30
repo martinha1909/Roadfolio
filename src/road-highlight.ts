@@ -1,4 +1,5 @@
 import type { GeoJSONSource, Map } from 'maplibre-gl';
+import { searchLabelId } from './map-labels';
 
 type Coordinates = [longitude: number, latitude: number];
 
@@ -89,7 +90,7 @@ export function setRoadHighlight(map: Map, road?: RoadShape): void {
         'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3, 16, 7],
         'line-opacity': 0.9,
       },
-    });
+    }, map.getLayer(searchLabelId) ? searchLabelId : undefined);
   }
 
   map.fitBounds(road.bounds, { padding: 48, maxZoom: 16 });

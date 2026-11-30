@@ -1,5 +1,6 @@
 import { Map, NavigationControl, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import { addNaturalAreaLabels } from './map-labels';
 
 export function createMap(container: HTMLElement): Map {
   setWorkerUrl(workerUrl);
@@ -10,5 +11,6 @@ export function createMap(container: HTMLElement): Map {
     zoom: 11.5,
   });
   map.addControl(new NavigationControl(), 'top-right');
+  map.once('style.load', () => addNaturalAreaLabels(map));
   return map;
 }

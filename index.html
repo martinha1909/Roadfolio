@@ -19,10 +19,16 @@
           <h1>Roadfolio</h1>
         </div>
         <form id="place-search" class="place-search" role="search" aria-label="Place search" hidden>
-          <input id="place-query" type="search" role="combobox" aria-label="Search for a place"
-            aria-autocomplete="list" aria-controls="place-results" aria-expanded="false"
-            autocomplete="off" enterkeyhint="search" placeholder="Search for a place">
-          <ul id="place-results" role="listbox" aria-label="Matching places" hidden></ul>
+          <div class="place-search-field">
+            <input id="place-query" type="text" inputmode="search" role="combobox" aria-label="Search for a place"
+              aria-autocomplete="list" aria-controls="place-results" aria-expanded="false"
+              autocomplete="off" enterkeyhint="search" placeholder="Search for a place">
+            <button id="place-clear" type="button" aria-label="Clear search" hidden><span aria-hidden="true">×</span></button>
+          </div>
+          <div id="place-results-panel" hidden>
+            <p id="place-recent-heading" aria-hidden="true" hidden>Recent searches</p>
+            <ul id="place-results" role="listbox" aria-label="Matching places"></ul>
+          </div>
           <p id="place-search-message" role="status"></p>
         </form>
       </header>

@@ -1,9 +1,11 @@
 import type { Map } from 'maplibre-gl';
+import { setSearchLabel } from './map-labels';
 import { fetchRoadShape, setRoadHighlight } from './road-highlight';
+import { createSearchHistory } from './search-history';
 
 type Coordinates = [longitude: number, latitude: number];
 
-type Place = {
+export type Place = {
   name: string;
   detail: string;
   category?: string;
@@ -107,8 +109,12 @@ function parsePlaces(features: PhotonFeature[]): Place[] {
 
 export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   const input = form.querySelector<HTMLInputElement>('#place-query')!;
+  const clearButton = form.querySelector<HTMLButtonElement>('#place-clear')!;
+  const panel = form.querySelector<HTMLElement>('#place-results-panel')!;
   const results = form.querySelector<HTMLUListElement>('#place-results')!;
+  const recentHeading = form.querySelector<HTMLElement>('#place-recent-heading')!;
   const message = form.querySelector<HTMLElement>('#place-search-message')!;
+  const history = createSearchHistory();
   let timer: number | undefined;
   let request: AbortController | undefined;
   let places: Place[] = [];
@@ -122,7 +128,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     places = [];
     activeIndex = -1;
     results.replaceChildren();
-    results.hidden = true;
+    panel.hidden = true;
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
     message.textContent = '';
@@ -152,7 +158,10 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   async function select(place: Place): Promise<void> {
     dismiss();
     setRoadHighlight(map);
+    setSearchLabel(map, place);
+    history.remember(place);
     input.value = place.detail ? `${place.name}, ${place.detail}` : place.name;
+    clearButton.hidden = false;
     input.blur();
 
     if (place.road) {
@@ -177,6 +186,54 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     }
   }
 
+  function showResults(matches: Place[], recent = false): void {
+    places = matches;
+    activeIndex = -1;
+    input.removeAttribute('aria-activedescendant');
+    recentHeading.hidden = !recent;
+    results.setAttribute('aria-label', recent ? 'Recent searches' : 'Matching places');
+
+    const options = places.map((place, index) => {
+      const option = document.createElement('li');
+      option.id = `place-option-${index}`;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+
+      const heading = document.createElement('span');
+      heading.className = 'place-result-heading';
+      const name = document.createElement('span');
+      name.textContent = place.name;
+      heading.append(name);
+      if (place.category) {
+        const category = document.createElement('span');
+        category.className = 'place-result-category';
+        category.textContent = place.category;
+        heading.append(category);
+      }
+      option.append(heading);
+
+      if (place.detail) {
+        const detail = document.createElement('span');
+        detail.className = 'place-result-detail';
+        detail.textContent = place.detail;
+        option.append(detail);
+      }
+      option.addEventListener('click', () => void select(place));
+      return option;
+    });
+
+    message.textContent = '';
+    results.replaceChildren(...options);
+    panel.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  }
+
+  function showRecentSearches(): void {
+    if (!panel.hidden || timer !== undefined || request) return;
+    const recent = history.list();
+    if (recent.length) showResults(recent, true);
+  }
+
   async function search(): Promise<void> {
     const query = input.value.trim();
     if (query.length < 3 || request) return;
@@ -194,51 +251,25 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
       if (!Array.isArray(data?.features)) throw new Error('Invalid Photon response');
       signal.throwIfAborted();
 
-      places = parsePlaces(data.features);
-      if (places.length === 0) {
+      const matches = parsePlaces(data.features);
+      if (matches.length === 0) {
         message.textContent = 'No matching places.';
         return;
       }
 
-      const options = places.map((place, index) => {
-        const option = document.createElement('li');
-        option.id = `place-option-${index}`;
-        option.setAttribute('role', 'option');
-        option.setAttribute('aria-selected', 'false');
-
-        const heading = document.createElement('span');
-        heading.className = 'place-result-heading';
-        const name = document.createElement('span');
-        name.textContent = place.name;
-        heading.append(name);
-        if (place.category) {
-          const category = document.createElement('span');
-          category.className = 'place-result-category';
-          category.textContent = place.category;
-          heading.append(category);
-        }
-        option.append(heading);
-
-        if (place.detail) {
-          const detail = document.createElement('span');
-          detail.className = 'place-result-detail';
-          detail.textContent = place.detail;
-          option.append(detail);
-        }
-        option.addEventListener('click', () => void select(place));
-        return option;
-      });
-      message.textContent = '';
-      results.replaceChildren(...options);
-      results.hidden = false;
-      input.setAttribute('aria-expanded', 'true');
+      showResults(matches);
     });
   }
 
   function queueSearch(): void {
     dismiss();
+    clearButton.hidden = input.value.length === 0;
     const queryLength = input.value.trim().length;
-    if (queryLength === 0) setRoadHighlight(map);
+    if (queryLength === 0) {
+      setRoadHighlight(map);
+      setSearchLabel(map);
+      showRecentSearches();
+    }
     if (queryLength >= 3) {
       timer = window.setTimeout(() => {
         timer = undefined;
@@ -247,10 +278,17 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     }
   }
 
+  input.addEventListener('focus', showRecentSearches);
+  input.addEventListener('click', showRecentSearches);
   input.addEventListener('compositionstart', dismiss);
   input.addEventListener('compositionend', queueSearch);
   input.addEventListener('input', (event) => {
     if (!(event as InputEvent).isComposing) queueSearch();
+  });
+  clearButton.addEventListener('click', () => {
+    input.value = '';
+    queueSearch();
+    input.focus();
   });
 
   form.addEventListener('submit', (event) => {
