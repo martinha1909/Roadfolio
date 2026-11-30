@@ -113,7 +113,24 @@ main {
   background: #eef2ed;
 }
 
-#place-results span {
+.place-result-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.place-result-category {
+  flex: none;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.35rem;
+  color: #31584d;
+  background: #e5eee8;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.place-result-detail {
   display: block;
   color: #486159;
   font-size: 0.875rem;

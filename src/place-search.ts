@@ -6,6 +6,7 @@ type Coordinates = [longitude: number, latitude: number];
 type Place = {
   name: string;
   detail: string;
+  category?: string;
   center: Coordinates;
   zoom: number;
   road?: { wayIds: number[]; countryCode?: string };
@@ -26,19 +27,40 @@ type PhotonFeature = {
     extent?: number[];
     osm_type?: string;
     osm_key?: string;
+    osm_value?: string;
     osm_id?: number;
   };
 };
 
-const placeZooms: Record<string, number> = {
-  country: 4,
-  state: 6,
-  county: 9,
-  city: 12,
-  district: 13,
-  locality: 13,
-  street: 15,
-  house: 16,
+const placeTypes: Record<string, { category: string; zoom: number }> = {
+  country: { category: 'Country', zoom: 4 },
+  state: { category: 'State', zoom: 6 },
+  county: { category: 'County', zoom: 9 },
+  city: { category: 'City', zoom: 12 },
+  district: { category: 'District', zoom: 13 },
+  locality: { category: 'Place', zoom: 13 },
+  street: { category: 'Road', zoom: 15 },
+  house: { category: 'Address', zoom: 16 },
+  other: { category: 'Other', zoom: 15 },
+};
+
+const categoriesByTag: Partial<Record<string, string>> = {
+  'place:city': 'City',
+  'place:town': 'Town',
+  'place:village': 'Village',
+  'place:hamlet': 'Hamlet',
+  'place:suburb': 'Suburb',
+  'place:neighbourhood': 'Neighbourhood',
+  'place:island': 'Island',
+  'leisure:park': 'Park',
+  'leisure:nature_reserve': 'Nature reserve',
+  'boundary:protected_area': 'Protected area',
+  'natural:peak': 'Peak',
+  'natural:water': 'Water',
+  'waterway:river': 'River',
+  'highway:path': 'Trail',
+  'highway:footway': 'Footpath',
+  'highway:cycleway': 'Cycleway',
 };
 
 function parsePlaces(features: PhotonFeature[]): Place[] {
@@ -49,7 +71,7 @@ function parsePlaces(features: PhotonFeature[]): Place[] {
     if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) continue;
 
     const { type, name, street, housenumber, city, state, country, countrycode, extent } = properties;
-    const { osm_type, osm_key, osm_id } = properties;
+    const { osm_type, osm_key, osm_value, osm_id } = properties;
     const title = name || [street, housenumber].filter(Boolean).join(' ') || city;
     if (!title) continue;
     const detail = [...new Set([city, state, country])]
@@ -61,9 +83,12 @@ function parsePlaces(features: PhotonFeature[]): Place[] {
     const bounds: Place['bounds'] = [west, north, east, south].every(Number.isFinite)
       && west < east && south < north ? [[west, south], [east, north]] : undefined;
 
-    const zoom = type && Object.hasOwn(placeZooms, type) ? placeZooms[type] : 15;
+    const placeType = type && Object.hasOwn(placeTypes, type) ? placeTypes[type] : undefined;
+    const zoom = placeType?.zoom ?? 15;
     const roadWayId = osm_type === 'W' && (type === 'street' || osm_key === 'highway')
       && typeof osm_id === 'number' && osm_id > 0 && Number.isSafeInteger(osm_id) ? osm_id : undefined;
+    const category = categoriesByTag[`${osm_key}:${osm_value}`]
+      ?? (roadWayId !== undefined ? 'Road' : placeType?.category);
 
     if (roadWayId !== undefined && city) {
       const match = places.find((place) => place.road && place.road.countryCode === countrycode
@@ -75,7 +100,7 @@ function parsePlaces(features: PhotonFeature[]): Place[] {
     }
 
     const road = roadWayId === undefined ? undefined : { wayIds: [roadWayId], countryCode: countrycode };
-    places.push({ name: title, detail, center: [longitude, latitude], zoom, bounds, road });
+    places.push({ name: title, detail, category, center: [longitude, latitude], zoom, bounds, road });
   }
   return places;
 }
@@ -180,9 +205,23 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
         option.id = `place-option-${index}`;
         option.setAttribute('role', 'option');
         option.setAttribute('aria-selected', 'false');
-        option.textContent = place.name;
+
+        const heading = document.createElement('span');
+        heading.className = 'place-result-heading';
+        const name = document.createElement('span');
+        name.textContent = place.name;
+        heading.append(name);
+        if (place.category) {
+          const category = document.createElement('span');
+          category.className = 'place-result-category';
+          category.textContent = place.category;
+          heading.append(category);
+        }
+        option.append(heading);
+
         if (place.detail) {
           const detail = document.createElement('span');
+          detail.className = 'place-result-detail';
           detail.textContent = place.detail;
           option.append(detail);
         }
