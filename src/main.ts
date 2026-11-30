@@ -1,6 +1,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import { initPlaceSearch } from './place-search';
+import { initRoadSurfaces } from './road-surfaces';
 
 const mapContainer = document.querySelector<HTMLElement>('#map')!;
 const statusPanel = document.querySelector<HTMLElement>('#map-status')!;
@@ -40,7 +41,10 @@ if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigat
 
 if (navigator.onLine) {
   try {
-    const { createMap } = await import('./map');
+    const [{ createMap }, { initMapViews }] = await Promise.all([
+      import('./map'),
+      import('./map-views'),
+    ]);
     const map = createMap(mapContainer);
     map.on('sourcedata', ({ coord }) => {
       if (!mapReady && coord) {
@@ -54,6 +58,8 @@ if (navigator.onLine) {
     });
     map.once('style.load', () => {
       initPlaceSearch(document.querySelector<HTMLFormElement>('#place-search')!, map);
+      initRoadSurfaces(document.querySelector<HTMLDetailsElement>('#road-surfaces')!, map);
+      initMapViews(document.querySelector<HTMLElement>('#map-options')!, map);
     });
   } catch (error) {
     console.error('Roadfolio could not start the map.', error);

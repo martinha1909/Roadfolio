@@ -171,6 +171,117 @@ main {
   padding: 0.65rem 0.85rem;
 }
 
+.map-options {
+  position: absolute;
+  bottom: calc(2rem + env(safe-area-inset-bottom));
+  left: calc(var(--map-inset) + env(safe-area-inset-left));
+  right: calc(var(--map-inset) + env(safe-area-inset-right));
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.map-option-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.road-surfaces,
+.map-view-toggle,
+.landscape-legend {
+  border: 1px solid #dce5de;
+  border-radius: 0.75rem;
+  background: #fff;
+  box-shadow: var(--panel-shadow);
+}
+
+.road-surfaces,
+.map-view-toggle {
+  pointer-events: auto;
+}
+
+.road-surfaces {
+  min-width: 10rem;
+}
+
+.road-surfaces summary,
+.road-surfaces label,
+.map-view-toggle {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0.65rem 0.85rem;
+  cursor: pointer;
+}
+
+.road-surfaces summary,
+.map-view-toggle {
+  font-weight: 600;
+}
+
+.map-view-toggle {
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.map-view-toggle[aria-pressed="true"] {
+  border-color: #174c41;
+  color: #fff;
+  background: #174c41;
+}
+
+.landscape-legend:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
+  margin: 0;
+  padding: 0.4rem 0.65rem;
+  list-style: none;
+  font-size: 0.8125rem;
+}
+
+.landscape-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.landscape-legend li::before {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1px solid rgb(24 51 43 / 35%);
+  border-radius: 0.2rem;
+  background: var(--landscape-color);
+  content: '';
+}
+
+.road-surfaces[open] label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.road-surfaces input {
+  margin: 0;
+  accent-color: #174c41;
+}
+
+.road-surfaces label::before {
+  order: 1;
+  width: 1rem;
+  height: 0.5rem;
+  margin-inline-start: auto;
+  border: 1px solid rgb(24 51 43 / 35%);
+  border-radius: 0.25rem;
+  background: var(--road-color);
+  content: '';
+}
+
 .map-status,
 .no-script {
   position: absolute;

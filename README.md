@@ -114,8 +114,23 @@ Roadfolio leaves MapLibre's attribution control enabled to display the
 provider's credit for OpenMapTiles and OpenStreetMap. The underlying
 OpenStreetMap data is licensed under the [Open Database License][osm-license].
 
+The **Terrain** toggle adds hill shading and elevation contours in meters over
+the same map. When enabled, Roadfolio fetches elevation tiles from [Mapterhorn]
+and generates contours in a browser worker using `maplibre-contour`. The public
+elevation endpoint may be used in accordance with the original data licenses.
+The map links to the [elevation source credits][mapterhorn-attribution].
+Terrain needs an online connection, and elevation detail varies by region.
+
+**Landscape** combines the same hill shading with colors for mapped forest,
+farmland, and developed areas from the OpenFreeMap tiles. The colors show
+mapped land cover and land use. Coverage and detail vary by location and zoom.
+Switch between Terrain and Landscape over the same area, or click the active
+view again to return to the standard map.
+
 [MapLibre GL JS]: https://maplibre.org/maplibre-gl-js/docs/
 [OpenFreeMap]: https://openfreemap.org/
+[Mapterhorn]: https://mapterhorn.com/faq/
+[mapterhorn-attribution]: https://mapterhorn.com/attribution/
 [photon]: https://github.com/komoot/photon#demo-server
 [Dresel's Overpass service]: https://ovp.dresel.systems/en/
 [Private.coffee's Overpass service]: https://overpass.private.coffee/
