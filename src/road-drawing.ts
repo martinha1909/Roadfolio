@@ -1,6 +1,6 @@
 import { Marker, type GeoJSONSource, type Map, type MapMouseEvent } from 'maplibre-gl';
 import type { Feature, Point as GeoPoint, LineString } from 'geojson';
-import { positionLine, type Coordinates } from './geography';
+import { positionLine, positionRoadLines, type Coordinates } from './geography';
 import { maxRoadPoints } from './road';
 
 export type DrawingMode = 'points' | 'freehand' | 'pan' | 'stretch' | 'view';
@@ -36,24 +36,24 @@ export function initRoadDrawing(
   let stroke: { id: number; points: Coordinates[]; x: number; y: number } | undefined;
   let ignoreClickUntil = 0;
 
-  function render(points: Coordinates[], start?: number, end?: number) {
+  function render(lines: Coordinates[][], start?: number, end?: number) {
     const features: Feature<LineString | GeoPoint>[] = [];
-    if (points.length >= 2) {
-      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: points }, properties: {} });
-      if (start !== undefined) {
-        const path = positionLine(points);
-        if (end !== undefined) {
-          const coordinates = path.section(Math.min(start, end), Math.max(start, end));
+    for (const points of lines) {
+      if (points.length >= 2) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: points }, properties: {} });
+      else if (points.length) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: points[0] }, properties: {} });
+    }
+    if (start !== undefined) {
+      const path = positionRoadLines(lines);
+      if (end !== undefined) {
+        for (const coordinates of path.section(start, end)) {
           features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates },
             properties: { part: 'stretch' } });
         }
-        for (const fraction of end === undefined ? [start] : [start, end]) {
-          features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: path.pointAt(fraction) },
-            properties: { part: 'stretch' } });
-        }
       }
-    } else if (points.length) {
-      features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: points[0] }, properties: {} });
+      for (const [index, fraction] of (end === undefined ? [start] : [start, end]).entries()) {
+        features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: path.pointAt(fraction, index === 1) },
+          properties: { part: 'stretch' } });
+      }
     }
     map.getSource<GeoJSONSource>(sourceId)?.setData({ type: 'FeatureCollection', features });
   }
@@ -97,7 +97,7 @@ export function initRoadDrawing(
       x: event.clientX, y: event.clientY };
     canvas.setPointerCapture(event.pointerId);
     onMessage('');
-    render(stroke.points);
+    render([stroke.points]);
   });
 
   canvas.addEventListener('pointermove', event => {
@@ -107,7 +107,7 @@ export function initRoadDrawing(
     stroke.points.push(point);
     stroke.x = event.clientX;
     stroke.y = event.clientY;
-    render(stroke.points);
+    render([stroke.points]);
   });
 
   canvas.addEventListener('pointerup', event => {
@@ -124,21 +124,21 @@ export function initRoadDrawing(
   function cancelStroke(event: PointerEvent) {
     if (stroke?.id !== event.pointerId) return;
     stroke = undefined;
-    render(line);
+    render([line]);
   }
   canvas.addEventListener('pointercancel', cancelStroke);
   canvas.addEventListener('lostpointercapture', cancelStroke);
 
   return {
-    show(points: Coordinates[], next: DrawingMode, selected?: number, start?: number, end?: number) {
+    show(lines: Coordinates[][], next: DrawingMode, selected?: number, start?: number, end?: number) {
       setMode(next);
-      line = points;
-      render(points, start, end);
+      line = lines[0] ?? [];
+      render(lines, start, end);
       markers.forEach(marker => marker.remove());
       markers = [];
       if (mode !== 'points') return;
 
-      markers = points.map((point, i) => {
+      markers = line.map((point, i) => {
         const element = document.createElement('button');
         element.type = 'button';
         element.className = 'road-vertex';
@@ -155,7 +155,7 @@ export function initRoadDrawing(
           markers.forEach((other, index) => other.getElement().setAttribute('aria-pressed', String(index === i)));
           onVertex(i);
         });
-        marker.on('drag', () => render(moved()));
+        marker.on('drag', () => render([moved()]));
         marker.on('dragend', () => onLine(moved(), i));
         return marker;
       });

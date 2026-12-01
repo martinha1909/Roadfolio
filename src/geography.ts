@@ -65,3 +65,44 @@ export function positionLine(line: readonly Coordinates[]) {
 
   return { length, pointAt, section, project };
 }
+
+export function positionRoadLines(lines: Coordinates[][]) {
+  let length = 0;
+  const parts = lines.flatMap((line, index) => {
+    if (line.length < 2) return [];
+    const path = positionLine(line);
+    if (path.length === 0) return [];
+    const start = length;
+    length += path.length;
+    return [{ path, start, index }];
+  });
+
+  function project(point: Coordinates) {
+    let best = { fraction: 0, distance: Infinity, point };
+    for (const { path, start } of parts) {
+      const hit = path.project(point);
+      if (hit.distance < best.distance) {
+        best = { distance: hit.distance, fraction: (start + hit.fraction * path.length) / length,
+          point: path.pointAt(hit.fraction) };
+      }
+    }
+    return best;
+  }
+
+  function pointAt(fraction: number, end = false): Coordinates {
+    const target = fraction * length;
+    const part = parts.find(({ path, start }) => end
+      ? target <= start + path.length : target < start + path.length) ?? parts.at(-1)!;
+    return part.path.pointAt((target - part.start) / part.path.length);
+  }
+
+  function section(from: number, to: number): Coordinates[][] {
+    return parts.flatMap(({ path, start }) => {
+      const lower = Math.max(0, (from * length - start) / path.length);
+      const upper = Math.min(1, (to * length - start) / path.length);
+      return lower < upper ? [path.section(lower, upper)] : [];
+    });
+  }
+
+  return { length, parts, project, pointAt, section };
+}

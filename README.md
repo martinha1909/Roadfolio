@@ -43,13 +43,16 @@ Photon searches OpenStreetMap data and permits reasonable use of
 its public endpoint, with throttling for heavy use and no uptime guarantee.
 Place search requires an internet connection.
 
-Select a mapped road result to highlight its sections in blue and fit them on
-screen. Matches with the same name and municipality are grouped. Roadfolio
-includes connected sections with the same OpenStreetMap name and preserves
-gaps in the mapped geometry.
+Select a road result to highlight the mapped corridor in blue and fit it on
+screen. Search and map taps use the same road identities. Numbered routes use
+OpenStreetMap route relations where available. Other roads use connected ways
+with the same route reference or name, so separate roads can share a name.
+Geometry retains mapped gaps, and unnamed ways need route membership or
+another reliable identity to be grouped.
 
-Road geometry is fetched on selection from [Dresel's Overpass service]
-for Canada and the US and from [Private.coffee's Overpass service] elsewhere.
+Search identifies matching roads before requesting their geometry. The atlas
+server obtains the geometry when you select a result, from [Dresel's Overpass service] for
+Canada and the US and from [Private.coffee's Overpass service] elsewhere.
 These public services can be slow or unavailable when busy. Clear the search
 or select another result to remove the highlight.
 
@@ -64,8 +67,9 @@ or select another result to remove the highlight.
   over or focus a choice to preview it. On touchscreens, tap a choice to
   preview it. Then choose **Edit selected road**. If the basemap combines
   several roads at a lower zoom, zoom in for more precise selection.
-- Use **Add segment** and tap two positions on the highlighted line to give
-  that segment its own details. Later segments take precedence for any
+- Apply details to **Whole road**, or choose **Add segment** and tap two
+  positions on a continuous part of the highlighted road. A custom segment
+  can cross source way boundaries. Later segments take precedence for any
   overlapping fields. After changing a road's shape, review the saved segment
   endpoints before saving.
 
@@ -76,10 +80,10 @@ device to see changes. While the VM is unreachable, the open editor keeps its
 draft available for retry. Use this preview on a trusted network because it
 grants atlas access to devices that can reach it.
 
-Default-road corrections apply to one original OpenStreetMap way at a time.
-When the basemap combines several ways, tap near the road and choose the
-source section to correct. The atlas shows the correction for that section.
-A merged basemap line or label can still appear underneath.
+Existing way-level corrections remain applied to their original stretches.
+When editing one of those roads, earlier custom segments are carried into
+the whole-road editor. A merged basemap line or label can still appear
+underneath corrected roads at lower zooms.
 
 ## Build and test installation
 

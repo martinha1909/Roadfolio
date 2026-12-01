@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { fetchOverpass } from '../src/overpass.ts';
 import { isRoadLine, roadClassForHighway } from '../src/road.ts';
 import { positionLine } from '../src/geography.ts';
+import { createRoadIdentities } from './road-identities.mjs';
 
 const paved = new Set(['paved', 'asphalt', 'concrete', 'concrete:lanes', 'concrete:plates',
   'paving_stones', 'sett', 'cobblestone', 'metal', 'wood', 'chipseal']);
@@ -11,15 +12,21 @@ const allowed = new Set(['yes', 'permissive', 'designated']);
 const restricted = new Set(['no', 'private', 'customers', 'destination', 'delivery', 'permit', 'forestry', 'agricultural']);
 const nonRoads = new Set(['footway', 'steps', 'pedestrian', 'cycleway', 'bridleway', 'corridor', 'platform', 'construction', 'proposed']);
 
-function sourceRoad(way) {
+function isMappedWay(way) {
   const tags = way.tags ?? {};
-  if (way.type !== 'way' || !Number.isSafeInteger(way.id) || way.id < 1 || !tags.highway || nonRoads.has(tags.highway) || tags.area === 'yes') return;
+  return way.type === 'way' && Number.isSafeInteger(way.id) && way.id > 0 && tags.highway
+    && !nonRoads.has(tags.highway) && tags.area !== 'yes';
+}
+
+function sourceRoad(way) {
+  if (!isMappedWay(way)) return;
+  const { tags } = way;
   const line = way.geometry?.map(point => [point.lon, point.lat]);
   if (!isRoadLine(line)) return;
   const vehicle = tags.motorcar ?? tags.motor_vehicle ?? tags.vehicle;
   const access = vehicle ?? tags.access;
   const providerDetails = {
-    name: tags.name,
+    name: tags.name ?? tags.ref,
     surface: paved.has(tags.surface) ? 'paved' : unpaved.has(tags.surface) ? 'unpaved' : 'unknown',
     publicAccess: restricted.has(access) ? 'restricted' : allowed.has(access) ? 'public' : 'unknown',
     passengerCars: tags.atv === 'designated' && vehicle === 'no' ? 'atv-only' : 'unknown',
@@ -58,6 +65,7 @@ export function createMappedLookup() {
   }
 
   return {
+    ...createRoadIdentities(loadWays, isMappedWay, sourceRoad),
     async byId(id, point) {
       const cached = cachedRoad(id);
       if (cached) return cached;

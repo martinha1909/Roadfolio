@@ -1,7 +1,7 @@
 import type { LineString } from 'geojson';
 import type { ExpressionSpecification, GeoJSONSource, Map } from 'maplibre-gl';
 import {
-  hasDetails, requiresSpecializedVehicle, roadClassForHighway, roadSections, type Road, type RoadClass, type Surface,
+  hasDetails, requiresSpecializedVehicle, roadClassForHighway, roadSections, roadWayIds, type Road, type RoadClass, type Surface,
 } from './road';
 
 import { roadLabelPaint } from './map-labels';
@@ -67,7 +67,7 @@ export function initAtlasRoadLayers(map: Map) {
     paint: roadLabelPaint,
   });
 
-  let visible: Road[] = [];
+  let visible: (ReturnType<typeof roadSections>[number] & { roadId: string })[] = [];
   const inferredClasses = new globalThis.Map<number, RoadClass>();
   let unresolvedWays: number[] = [];
 
@@ -89,19 +89,19 @@ export function initAtlasRoadLayers(map: Map) {
   }
 
   function updateSource() {
-    const features = visible.flatMap(road => roadSections(road).map(({ line, details }) => ({
+    const features = visible.map(({ roadId, line, details, roadClass, wayId }) => ({
       type: 'Feature' as const,
       geometry: { type: 'LineString', coordinates: line } satisfies LineString,
       properties: {
-        roadId: road.id,
-        roadClass: road.kind === 'mapped' ? road.roadClass ?? inferredClasses.get(road.wayId) ?? 'local' : 'local',
+        roadId,
+        roadClass: roadClass ?? (wayId === undefined ? 'local' : inferredClasses.get(wayId) ?? 'local'),
         name: details.name ?? '',
         surface: details.surface ?? 'unknown',
         'no-public-access': details.publicAccess === 'restricted',
         closed: details.closed === true,
         'unsuitable-for-cars': requiresSpecializedVehicle(details),
       },
-    })));
+    }));
     map.getSource<GeoJSONSource>(sourceId)?.setData({ type: 'FeatureCollection', features });
   }
 
@@ -110,12 +110,15 @@ export function initAtlasRoadLayers(map: Map) {
   });
 
   function display(roads: readonly Road[]) {
-    visible = roads.filter(road => road.kind === 'added' || hasDetails(road.details) || road.stretches.length);
-    unresolvedWays = visible.flatMap(road =>
-      road.kind === 'mapped' && !road.roadClass && !inferredClasses.has(road.wayId) ? [road.wayId] : []);
+    const replacedWays = new Set(roads.flatMap(road => road.kind === 'mapped' && road.pieces ? roadWayIds(road) : []));
+    visible = roads.filter(road => road.kind === 'added' || (road.pieces || !replacedWays.has(road.wayId))
+      && (hasDetails(road.details) || road.stretches.length || road.inherited?.length))
+      .flatMap(road => roadSections(road).map(section => ({ ...section, roadId: road.id })));
+    unresolvedWays = [...new Set(visible.flatMap(({ wayId, roadClass }) =>
+      wayId !== undefined && !roadClass && !inferredClasses.has(wayId) ? [wayId] : []))];
     inferClassesFromTiles();
     updateSource();
-    return visible.flatMap(road => road.kind === 'mapped' ? [road.wayId] : []);
+    return [...new Set(visible.flatMap(({ wayId }) => wayId === undefined ? [] : [wayId]))];
   }
 
   function filter(surfaces: Surface[], hidden: (keyof typeof roadMarkings)[]) {

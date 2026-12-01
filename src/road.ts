@@ -1,4 +1,4 @@
-import { isCoordinates, positionLine, type Coordinates } from './geography.ts';
+import { isCoordinates, positionLine, positionRoadLines, type Coordinates } from './geography.ts';
 
 export const surfaces = ['paved', 'unpaved', 'unknown'] as const;
 export type Surface = typeof surfaces[number];
@@ -16,6 +16,13 @@ export type RoadDetails = {
 export type RoadStretch = {
   from: number;
   to: number;
+  details: RoadDetails;
+};
+
+export type RoadPiece = {
+  wayId: number;
+  line: Coordinates[];
+  roadClass?: RoadClass;
   details: RoadDetails;
 };
 
@@ -39,6 +46,10 @@ export type MappedRoad = RoadRecord & {
   roadClass?: RoadClass;
   sourceRevision: string;
   providerDetails: RoadDetails;
+  pieces?: RoadPiece[];
+  route?: { relationId: number; network: string; ref: string };
+  inherited?: RoadStretch[];
+  editConflict?: string;
 };
 export type Road = AddedRoad | MappedRoad;
 
@@ -52,6 +63,14 @@ const addedRoadDefaults = {
 export const addedRoadId = /^[a-f0-9]{32}$/;
 export const maxRoadPoints = 10_000;
 export const maxRoadStretches = 100;
+
+export function roadLines(road: Road): Coordinates[][] {
+  return road.kind === 'mapped' && road.pieces ? road.pieces.map(piece => piece.line) : [road.line];
+}
+
+export function roadWayIds(road: MappedRoad): number[] {
+  return road.pieces?.map(piece => piece.wayId) ?? [road.wayId];
+}
 
 export function newRoadId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
@@ -101,15 +120,41 @@ export function requiresSpecializedVehicle(details: RoadDetails): boolean {
   return details.passengerCars === 'unsuitable' || details.passengerCars === 'atv-only';
 }
 
-export function roadSections(road: Road) {
-  const position = positionLine(road.line);
+export function roadSections(road: Road): { line: Coordinates[]; details: RoadDetails; wayId?: number; roadClass?: RoadClass }[] {
+  if (road.kind === 'mapped' && road.pieces) {
+    const { pieces } = road;
+    const { length, parts } = positionRoadLines(roadLines(road));
+    return parts.flatMap(({ path, start, index }) => {
+      const piece = pieces[index];
+      const from = start / length;
+      const to = (start + path.length) / length;
+      const local = (edits: RoadStretch[]) => edits.filter(stretch => stretch.from < to && stretch.to > from)
+        .map(stretch => ({ details: stretch.details, from: Math.max(0, (stretch.from - from) / (to - from)),
+          to: Math.min(1, (stretch.to - from) / (to - from)) }));
+      const inherited = local(road.inherited ?? []);
+      const stretches = local(road.stretches);
+      if (!hasDetails(road.details) && !stretches.length && !inherited.length) return [];
+      return splitRoadLine(path, piece.details, stretches, road.details, inherited)
+        .map(section => ({ ...section, wayId: piece.wayId, roadClass: piece.roadClass }));
+    });
+  }
   const base = wholeRoadDetails(road);
-  const breaks = [...new Set([0, 1, ...road.stretches.flatMap(({ from, to }) => [from, to])])]
+  return splitRoadLine(positionLine(road.line), base, road.stretches)
+    .map(section => ({ ...section, ...(road.kind === 'mapped' ? { wayId: road.wayId, roadClass: road.roadClass } : {}) }));
+}
+
+function splitRoadLine(position: ReturnType<typeof positionLine>, base: RoadDetails, stretches: RoadStretch[],
+  whole: RoadDetails = {}, inherited: RoadStretch[] = []) {
+  const breaks = [...new Set([0, 1, ...[...inherited, ...stretches].flatMap(({ from, to }) => [from, to])])]
     .sort((a, b) => a - b);
   return breaks.slice(1).map((to, i) => {
     const from = breaks[i];
     const details = { ...base };
-    for (const stretch of road.stretches) {
+    for (const stretch of inherited) {
+      if (stretch.from <= from && stretch.to >= to) Object.assign(details, stretch.details);
+    }
+    Object.assign(details, whole);
+    for (const stretch of stretches) {
       if (stretch.from <= from && stretch.to >= to) Object.assign(details, stretch.details);
     }
     return { line: position.section(from, to), details };

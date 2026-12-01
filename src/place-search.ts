@@ -4,6 +4,8 @@ import { fetchRoadShape, roadShapeFromLines, setRoadHighlight } from './road-hig
 import { fetchRoadKilometres, findPublishedRoad, formatKilometres, type KilometreRange } from './road-kilometres';
 import { createSearchHistory } from './search-history';
 import type { Coordinates } from './geography';
+import { atlasClient, type RoadIdentity } from './atlas-client';
+import { roadLines } from './road';
 
 export type Place = {
   name: string;
@@ -11,7 +13,7 @@ export type Place = {
   category?: string;
   center: Coordinates;
   zoom: number;
-  road?: { wayIds: number[]; countryCode?: string };
+  road?: { wayIds: number[]; countryCode?: string; id?: string };
   kilometres?: KilometreRange;
   bounds?: [southwest: Coordinates, northeast: Coordinates];
 };
@@ -66,7 +68,7 @@ const categoriesByTag: Partial<Record<string, string>> = {
   'highway:cycleway': 'Cycleway',
 };
 
-function parsePlaces(features: PhotonFeature[]): Place[] {
+function parsePlaces(features: PhotonFeature[], groupByLocality: boolean): Place[] {
   const places: Place[] = [];
   for (const { geometry, properties } of features) {
     if (geometry?.type !== 'Point' || !properties) continue;
@@ -93,7 +95,7 @@ function parsePlaces(features: PhotonFeature[]): Place[] {
     const category = categoriesByTag[`${osm_key}:${osm_value}`]
       ?? (roadWayId !== undefined ? 'Road' : placeType?.category);
 
-    if (roadWayId !== undefined && city) {
+    if (groupByLocality && roadWayId !== undefined && city) {
       const match = places.find((place) => place.road && place.road.countryCode === countrycode
         && place.name === title && place.detail === detail);
       if (match?.road) {
@@ -231,22 +233,29 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
       return;
     }
 
-    history.remember(place);
     if (place.road) {
-      const { wayIds, countryCode } = place.road;
+      const { id, wayIds, countryCode } = place.road;
       await lookup('Loading road…', 'Couldn’t load the road highlight. Try again.', 22000, async (signal) => {
-        const road = await fetchRoadShape(wayIds, place.name, countryCode, signal);
+        let selected = id ? await atlasClient.get(id, place.center, signal) : undefined;
+        if (!selected && place.category === 'Road') {
+          const resolved = await atlasClient.resolve(place.center, wayIds, place.name, signal);
+          if (resolved.length === 1) selected = resolved[0].road;
+        }
+        const road = selected ? roadShapeFromLines(roadLines(selected))
+          : await fetchRoadShape(wayIds, place.name, countryCode, signal);
         signal.throwIfAborted();
         if (!road) {
           message.textContent = 'No mapped road shape was found.';
           return;
         }
         setRoadHighlight(map, road);
+        history.remember(selected ? { ...place, road: { id: selected.id, wayIds, countryCode } } : place);
         message.textContent = '';
       });
       return;
     }
 
+    history.remember(place);
     if (place.bounds) {
       map.fitBounds(place.bounds, { padding: 40, maxZoom: 16 });
     } else {
@@ -330,22 +339,58 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
       }
     }
 
-    await lookup('Searching…', 'Place search is unavailable. Try again.', 10000, async (signal) => {
+    await lookup('Searching…', 'Place search is unavailable. Try again.', 24000, async (signal) => {
       const url = new URL('https://photon.komoot.io/api/');
       url.search = new URLSearchParams({ q: query, limit: '5' }).toString();
+      const local = kilometres ? Promise.resolve([]) : atlasClient.named(signal).catch(() => []);
       const response = await fetch(url, { signal });
       if (!response.ok) throw new Error(`Photon returned HTTP ${response.status}`);
       const data = await response.json() as { features?: PhotonFeature[] } | null;
       if (!Array.isArray(data?.features)) throw new Error('Invalid Photon response');
       signal.throwIfAborted();
 
-      let matches = parsePlaces(data.features);
+      let matches = parsePlaces(data.features, !!kilometres);
       if (kilometres) {
         const name = query.split(',')[0].trim();
         const matchesName = (place: Place) => place.name.localeCompare(name, undefined, { sensitivity: 'base' }) === 0;
         const matchesPlace = matches.some(place => !place.road && matchesName(place));
         matches = matches.filter(place => place.road && (!matchesPlace || matchesName(place)))
           .map(place => ({ ...place, kilometres }));
+      } else {
+        const mapped = matches.filter(place => place.road && place.category === 'Road');
+        const wayIds = [...new Set(mapped.flatMap(place => place.road!.wayIds))];
+        const resolved = wayIds.length ? await atlasClient.identify(mapped[0].center, wayIds, query, signal).catch(() => undefined) : [];
+        const bySeed = new globalThis.Map<number, RoadIdentity[]>();
+        const seen = new Set<string>();
+        for (const { road, matches } of resolved ?? []) {
+          for (const wayId of matches) {
+            const roads = bySeed.get(wayId) ?? [];
+            roads.push(road);
+            bySeed.set(wayId, roads);
+          }
+        }
+        matches = matches.flatMap(place => {
+          if (!place.road || place.category !== 'Road') return [place];
+          const seed = place.road;
+          return (bySeed.get(seed.wayIds[0]) ?? []).filter(road => !seen.has(road.id)).map(road => {
+            seen.add(road.id);
+            return { ...place, name: road.name || place.name,
+              detail: road.signed ? place.detail.split(', ').slice(-2).join(', ') : place.detail,
+              road: { ...seed, id: road.id } };
+          });
+        });
+        const normalize = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+        for (const { id, name, center, wayId } of await local) {
+          if (!normalize(name).includes(normalize(query)) || seen.has(id)) continue;
+          if (wayId !== null && bySeed.has(wayId)) continue;
+          matches.push({ name, detail: 'Personal atlas', category: 'Road', center, zoom: 15, road: { id, wayIds: [] } });
+        }
+        signal.throwIfAborted();
+        if (!resolved) {
+          if (matches.length) showResults(matches);
+          message.textContent = 'Couldn’t load matching roads. Try again.';
+          return;
+        }
       }
       if (matches.length === 0) {
         message.textContent = kilometres ? 'No matching records.' : 'No matching places.';

@@ -1,10 +1,11 @@
 import { resolve } from 'node:path';
-import { isCoordinates } from '../src/geography.ts';
-import { addedRoadId, isRoadEdits, isRoadLine } from '../src/road.ts';
+import { isCoordinates, positionLine, positionRoadLines } from '../src/geography.ts';
+import { addedRoadId, hasDetails, isRoadEdits, isRoadLine, roadLines } from '../src/road.ts';
 import { createMappedLookup } from './mapped-roads.mjs';
 import { openRoadStore } from './road-store.mjs';
 
 const mappedRoadId = /^mapped-([1-9][0-9]{0,14})$/;
+const identityId = /^mapped-(?:road|route)-[1-9][0-9]{0,14}$/;
 const maxBody = 1024 * 1024;
 
 class RequestError extends Error {
@@ -46,6 +47,37 @@ function reply(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
+function withLegacyEdits(road, store) {
+  const saved = store.get(road.id);
+  if (saved) return saved;
+  if (!road.pieces) return road;
+
+  const corrections = store.wayCorrections();
+  if (!road.pieces.some(piece => corrections.has(piece.wayId))) return road;
+
+  const { length, parts } = positionRoadLines(roadLines(road));
+  const inherited = [];
+  const stretches = [];
+  for (const { path, start, index } of parts) {
+    const previous = corrections.get(road.pieces[index].wayId);
+    if (!previous) continue;
+    const fraction = local => (start + local * path.length) / length;
+    if (hasDetails(previous.details)) inherited.push({ from: fraction(0), to: fraction(1), details: previous.details });
+    const old = positionLine(previous.line);
+    for (const edit of previous.stretches) {
+      const a = path.project(old.pointAt(edit.from));
+      const b = path.project(old.pointAt(edit.to));
+      if (a.distance > 30 || b.distance > 30 || a.fraction === b.fraction) {
+        // Keep the existing saved record on its original geometry.
+        return { ...road, editConflict: 'An earlier correction could not be placed on the updated road geometry.' };
+      }
+      stretches.push({ from: fraction(Math.min(a.fraction, b.fraction)),
+        to: fraction(Math.max(a.fraction, b.fraction)), details: edit.details });
+    }
+  }
+  return inherited.length || stretches.length ? { ...road, inherited, stretches } : road;
+}
+
 export function roadApi() {
   function register(server) {
     const databasePath = resolve(process.env.ROADFOLIO_ATLAS_DB ?? 'exploration-data/roads.sqlite');
@@ -60,17 +92,35 @@ export function roadApi() {
       try {
         store ??= openRoadStore(databasePath);
         if (method === 'GET') {
-          if (!id) return reply(response, 200, store.list());
           const { searchParams } = url;
+          if (!id) return reply(response, 200, searchParams.has('named') ? store.named() : store.list());
           const point = searchParams.has('lon') && searchParams.has('lat')
             ? [Number(searchParams.get('lon')), Number(searchParams.get('lat'))] : undefined;
           if ((point && !isCoordinates(point)) || (id === 'nearby' && !point)) {
             throw new RequestError(400, 'Choose a location on the map.');
           }
-          if (id === 'nearby') {
+          if (id === 'nearby' || id === 'resolve' || id === 'identify') {
             const wayIds = [...new Set(searchParams.getAll('way').map(Number))];
             if (wayIds.length > 32 || wayIds.some(id => !Number.isSafeInteger(id) || id < 1 || id >= 1e15)) {
               throw new RequestError(400, 'Invalid mapped road selection.');
+            }
+            if (id === 'identify') {
+              const query = searchParams.get('q')?.slice(0, 160);
+              const results = await mapped.identify(wayIds, point, query).catch(() => {
+                throw new RequestError(502, 'Couldn’t identify matching roads. Try again.');
+              });
+              return reply(response, 200, results.map(({ road, matches }) => ({
+                road: { id: road.id, name: store.get(road.id)?.details.name ?? road.name, signed: road.signed }, matches,
+              })));
+            }
+            if (id === 'resolve') {
+              const query = searchParams.get('q')?.slice(0, 160);
+              const results = await mapped.resolve(wayIds, point, query).catch(() => {
+                throw new RequestError(502, 'Couldn’t identify the whole road. Try again.');
+              });
+              return reply(response, 200, results.map(({ road, matches }) => ({
+                road: withLegacyEdits(road, store), matches,
+              })));
             }
             const probes = [...new Set(searchParams.getAll('probe'))].map(value => value.split(',').map(Number));
             if (probes.length > 6 || !probes.every(isCoordinates)) {
@@ -85,18 +135,18 @@ export function roadApi() {
           const saved = store.get(id);
           if (saved) return reply(response, 200, saved);
           const wayId = Number(mappedRoadId.exec(id)?.[1]);
-          if (wayId) {
-            const road = await mapped.byId(wayId, point).catch(() => {
+          if (wayId || identityId.test(id)) {
+            const road = await (wayId ? mapped.byId(wayId, point) : mapped.byIdentity(id, point)).catch(() => {
               throw new RequestError(502, 'The default road data could not be loaded. Try again.');
             });
-            if (road) return reply(response, 200, road);
+            if (road) return reply(response, 200, withLegacyEdits(road, store));
           }
           throw new RequestError(404, 'This road could not be found.');
         }
 
         const added = addedRoadId.test(id);
         const wayId = Number(mappedRoadId.exec(id)?.[1]);
-        if (!added && !wayId) throw new RequestError(404, 'This road could not be found.');
+        if (!added && !wayId && !identityId.test(id)) throw new RequestError(404, 'This road could not be found.');
         if (method === 'DELETE') {
           if (!added) throw new RequestError(405, 'Default map roads support metadata corrections.');
           const { version } = await readEdit(request, ['version']);
@@ -107,8 +157,8 @@ export function roadApi() {
         }
         if (method !== 'PUT') throw new RequestError(405, 'Unsupported road operation.');
 
-        const { version, line, details, stretches, sourceRevision } = await readEdit(request, [
-          'version', 'details', 'stretches', added ? 'line' : 'sourceRevision',
+        const { version, line, details, stretches, sourceRevision, reset } = await readEdit(request, [
+          'version', 'details', 'stretches', ...(added ? ['line'] : ['sourceRevision', 'reset']),
         ]);
         if (!isRoadEdits({ details, stretches }) || (added && !isRoadLine(line))) {
           throw new RequestError(400, 'Check the road line, details, and segment endpoints.');
@@ -117,14 +167,17 @@ export function roadApi() {
         if (added) {
           road = { id, kind: 'added', version: version + 1, line, details, stretches };
         } else {
-          const original = store.get(id) ?? (version === 0 ? await mapped.byId(wayId).catch(() => {
+          const source = store.get(id) ?? (version === 0 ? await (wayId ? mapped.byId(wayId) : mapped.byIdentity(id)).catch(() => {
             throw new RequestError(502, 'The default road data could not be loaded. Try again.');
           }) : undefined);
-          if (!original) throw new RequestError(404, 'This default road could not be found.');
+          if (!source) throw new RequestError(404, 'This default road could not be found.');
+          const original = withLegacyEdits(source, store);
+          if (original.editConflict) throw new RequestError(409, original.editConflict);
           if (sourceRevision !== original.sourceRevision) {
             throw new RequestError(409, 'The mapped geometry or details changed. Reopen the road before saving.');
           }
           road = { ...original, version: version + 1, details, stretches };
+          if (reset === true) delete road.inherited;
         }
         if (!store.save(road, version)) {
           throw new RequestError(409, 'This road changed on another device. Reopen it before saving.');

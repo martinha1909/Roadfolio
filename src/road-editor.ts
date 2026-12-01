@@ -1,11 +1,11 @@
 import type { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
 import { atlasClient } from './atlas-client';
 import type { initAtlasRoadLayers } from './atlas-roads';
-import { geographicDistance, positionLine, type Coordinates } from './geography';
+import { geographicDistance, positionLine, positionRoadLines, type Coordinates } from './geography';
 import { initRoadDrawing, type DrawingMode } from './road-drawing';
 import type { initRoadFilters } from './road-filters';
 import {
-  hasDetails, isRoadLine, maxRoadStretches, newRoadId, requiresSpecializedVehicle, wholeRoadDetails,
+  hasDetails, isRoadLine, maxRoadStretches, newRoadId, requiresSpecializedVehicle, roadLines, roadWayIds, wholeRoadDetails,
   type Road, type RoadStretch,
 } from './road';
 
@@ -66,9 +66,8 @@ export function initRoadEditor(
     editChoice.disabled = true;
     choice.replaceChildren();
     for (const road of candidates) {
-      const title = road.details.name || (road.kind === 'mapped' ? road.providerDetails.name : undefined);
-      const description = road.kind === 'mapped' ? `${title || 'Unnamed road'} · section ${road.wayId}`
-        : `${title || 'Unnamed road'} · added road`;
+      const title = wholeRoadDetails(road).name || 'Unnamed road';
+      const description = road.kind === 'mapped' ? title : `${title} · added road`;
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = description;
@@ -99,8 +98,9 @@ export function initRoadEditor(
   function redraw() {
     const stretch = draft?.stretches[stretchIndex];
     const showStretch = mode === 'view' && stretch && !needsReview(stretch);
-    const preview = mode === 'pick' ? (previewCandidate ?? selectedCandidate)?.line : undefined;
-    drawing.show(preview ?? draft?.line ?? [], mode === 'pick' ? 'view' : mode, selectedPoint,
+    const preview = mode === 'pick' ? previewCandidate ?? selectedCandidate : undefined;
+    const road = preview ?? draft;
+    drawing.show(road ? roadLines(road) : [], mode === 'pick' ? 'view' : mode, selectedPoint,
       mode === 'stretch' ? start : showStretch ? stretch.from : undefined,
       showStretch ? stretch.to : undefined);
   }
@@ -121,7 +121,7 @@ export function initRoadEditor(
     get('road-cancel-stretch').hidden = mode !== 'stretch';
     get('road-edit-shape').hidden = draft?.kind !== 'added';
     get('road-delete').hidden = draft?.kind !== 'added' || !draft.version;
-    get('road-reset').hidden = draft?.kind !== 'mapped' || !draft.version;
+    get('road-reset').hidden = draft?.kind !== 'mapped' || (!draft.version && !draft.inherited?.length && !draft.stretches.length);
     get('road-remove-point').hidden = mode !== 'points' || selectedPoint === undefined;
     get('road-clear-line').hidden = !draft?.line.length;
     done.disabled = !isRoadLine(draft?.line);
@@ -146,7 +146,7 @@ export function initRoadEditor(
     if (!draft) return;
     const stretch = draft.stretches[stretchIndex];
     const details = stretch?.details ?? draft.details;
-    scope.replaceChildren(new Option(draft.kind === 'mapped' ? 'Whole mapped section' : 'Whole road', '-1'));
+    scope.replaceChildren(new Option('Whole road', '-1'));
     draft.stretches.forEach((item, index) => {
       scope.add(new Option(`Segment ${index + 1}${needsReview(item) ? ' · review endpoints' : ''}`, String(index)));
     });
@@ -181,6 +181,7 @@ export function initRoadEditor(
     for (const stretch of draft.stretches) reviewedLines.set(stretch, draft.line);
     undo.length = 0;
     changeMode(road.line.length ? 'view' : 'points');
+    if (road.kind === 'mapped' && road.editConflict) message(road.editConflict);
   }
 
   function confirmDiscardChanges(): boolean {
@@ -217,9 +218,9 @@ export function initRoadEditor(
 
   function selectEndpoint(event: MapMouseEvent) {
     if (!draft) return;
-    const path = positionLine(draft.line);
-    const { fraction } = path.project(event.lngLat.wrap().toArray());
-    const point = map.project(path.pointAt(fraction));
+    const path = positionRoadLines(roadLines(draft));
+    const { fraction, point: location } = path.project(event.lngLat.wrap().toArray());
+    const point = map.project(location);
     const worldWidth = 512 * (2 ** map.getZoom());
     const dx = ((point.x - event.point.x + 1.5 * worldWidth) % worldWidth) - worldWidth / 2;
     if (Math.hypot(dx, point.y - event.point.y) > 24) {
@@ -238,6 +239,11 @@ export function initRoadEditor(
     }
     const from = Math.min(start, fraction);
     const to = Math.max(start, fraction);
+    const lines = path.section(from, to);
+    if (lines.some((line, index) => index > 0 && geographicDistance(lines[index - 1].at(-1)!, line[0]) > 1)) {
+      message('Choose endpoints on a continuous part of the road.');
+      return;
+    }
     if (choosingFor) {
       Object.assign(choosingFor, { from, to });
       reviewedLines.set(choosingFor, draft.line);
@@ -369,9 +375,9 @@ export function initRoadEditor(
     });
   });
   get('road-reset').addEventListener('click', () => {
-    if (draft?.kind !== 'mapped' || !window.confirm('Reset all your changes to this mapped section?')) return;
+    if (draft?.kind !== 'mapped' || !window.confirm('Reset all your changes to this road?')) return;
     const road = draft;
-    void run(async () => replaceSaved(await atlasClient.save(road, { details: {}, stretches: [] })));
+    void run(async () => replaceSaved(await atlasClient.save(road, { details: {}, stretches: [] }, true)));
   });
   function clearRoadPreview() {
     previewCandidate = undefined;
@@ -392,6 +398,7 @@ export function initRoadEditor(
   }
 
   function selectHits(hits: Road[]) {
+    hits = [...new Map(hits.map(road => [road.id, road])).values()];
     if (hits.length === 1) return switchRoad(hits[0]);
     if (hits.length === 0 && draft) {
       dismissPicker();
@@ -413,21 +420,24 @@ export function initRoadEditor(
     const atlasIds = new Set(map.queryRenderedFeatures(area, { layers: [atlas.lineId] })
       .map(feature => feature.properties.roadId));
     const saved = roads.filter(road => atlasIds.has(road.id));
+    const known = saved.filter(road => road.kind === 'added' || road.pieces);
+    const knownWays = new Set(known.flatMap(road => road.kind === 'mapped' ? roadWayIds(road) : []));
     const point = event.lngLat.wrap().toArray();
     const metresPerPixel = geographicDistance(point, map.unproject([x + 1, y]).wrap().toArray());
     const { wayIds, probes } = filters.waysAt(area, point, 12 * metresPerPixel);
-    if (!wayIds.size && !probes.length) {
-      if (saved.length) selectHits(saved);
+    if (!wayIds.size && !probes.length && known.length === saved.length) {
+      if (known.length) selectHits(known);
       else if (mode === 'pick') dismissPicker();
       return;
     }
     if (!draft) {
-      candidates = saved;
+      candidates = known;
       changeMode('pick');
     }
     void run(async () => {
       message('Loading mapped road…');
-      const defaultRoads = await atlasClient.nearby(point, [...wayIds].slice(0, 32), probes.map(hit => hit.point));
+      const defaultRoads = wayIds.size || probes.length
+        ? await atlasClient.nearby(point, [...wayIds].slice(0, 32), probes.map(hit => hit.point)) : [];
       const probeTolerance = Math.max(12, Math.min(60, 5 * metresPerPixel));
       const hits = defaultRoads.filter(road => {
         if (atlasIds.has(road.id)) return false;
@@ -435,7 +445,10 @@ export function initRoadEditor(
         return wayIds.has(road.wayId) ? line.project(point).distance <= Math.min(100, 18 * metresPerPixel)
           : probes.some(hit => hit.roadClass === road.roadClass && line.project(hit.point).distance <= probeTolerance);
       });
-      selectHits([...saved, ...hits]);
+      const ids = [...new Set([...saved, ...hits].flatMap(road => road.kind === 'mapped' && !road.pieces
+        && !knownWays.has(road.wayId) ? [road.wayId] : []))].slice(0, 32);
+      const resolved = ids.length ? await atlasClient.resolve(point, ids) : [];
+      selectHits([...known, ...resolved.map(({ road }) => road)]);
     });
   });
 
