@@ -50,6 +50,10 @@ with the same route reference or name, so separate roads can share a name.
 Geometry retains mapped gaps, and unnamed ways need route membership or
 another reliable identity to be grouped.
 
+If Photon misses a named road near the map, Roadfolio checks OpenStreetMap
+for the road's name and aliases in the surrounding region. Searches accept
+common abbreviations such as `Rte` and can find former names that are mapped.
+
 Search identifies matching roads before requesting their geometry. The atlas
 server obtains the geometry when you select a result, from [Dresel's Overpass service] for
 Canada and the US and from [Private.coffee's Overpass service] elsewhere.

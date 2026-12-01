@@ -37,6 +37,9 @@ export const atlasClient = {
   identify: (point: Coordinates, wayIds: number[], name: string, signal: AbortSignal) =>
     request<{ road: RoadIdentity; matches: number[] }[]>(`/identify?${roadLookupParams(point, wayIds, name)}`,
       'GET', undefined, signal),
+  searchName: ([lon, lat]: Coordinates, q: string, signal: AbortSignal) =>
+    request<{ id: string; name: string; center: Coordinates; wayId: number }[]>(
+      `/search-name?${new URLSearchParams({ lon: String(lon), lat: String(lat), q })}`, 'GET', undefined, signal),
   resolve: (point: Coordinates, wayIds: number[], name?: string, signal?: AbortSignal) =>
     request<{ road: MappedRoad; matches: number[] }[]>(`/resolve?${roadLookupParams(point, wayIds, name)}`,
       'GET', undefined, signal),

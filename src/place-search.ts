@@ -3,9 +3,10 @@ import { setSearchLabels } from './map-labels';
 import { fetchRoadShape, roadShapeFromLines, setRoadHighlight } from './road-highlight';
 import { fetchRoadKilometres, findPublishedRoad, formatKilometres, type KilometreRange } from './road-kilometres';
 import { createSearchHistory } from './search-history';
-import type { Coordinates } from './geography';
+import { geographicDistance, type Coordinates } from './geography';
 import { atlasClient, type RoadIdentity } from './atlas-client';
 import { roadLines } from './road';
+import { expandRoadAbbreviations, namedRoadQuery, normalizeRoadName, roadNameSearchRadius } from './road-search';
 
 export type Place = {
   name: string;
@@ -340,16 +341,23 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     }
 
     await lookup('Searching…', 'Place search is unavailable. Try again.', 24000, async (signal) => {
+      const namedRoad = kilometres ? undefined : namedRoadQuery(query);
+      const center = map.getCenter().wrap().toArray();
       const url = new URL('https://photon.komoot.io/api/');
-      url.search = new URLSearchParams({ q: query, limit: '5' }).toString();
+      url.search = new URLSearchParams({ q: expandRoadAbbreviations(query), limit: '5' }).toString();
       const local = kilometres ? Promise.resolve([]) : atlasClient.named(signal).catch(() => []);
-      const response = await fetch(url, { signal });
-      if (!response.ok) throw new Error(`Photon returned HTTP ${response.status}`);
-      const data = await response.json() as { features?: PhotonFeature[] } | null;
-      if (!Array.isArray(data?.features)) throw new Error('Invalid Photon response');
+      const data = await fetch(url, { signal }).then(async response => {
+        if (!response.ok) throw new Error(`Photon returned HTTP ${response.status}`);
+        return await response.json() as { features?: PhotonFeature[] } | null;
+      }).catch(error => {
+        if (!namedRoad) throw error;
+        return null;
+      });
       signal.throwIfAborted();
+      const features = Array.isArray(data?.features) ? data.features : undefined;
+      if (!features && !namedRoad) throw new Error('Invalid Photon response');
 
-      let matches = parsePlaces(data.features, !!kilometres);
+      let matches = parsePlaces(features ?? [], !!kilometres);
       if (kilometres) {
         const name = query.split(',')[0].trim();
         const matchesName = (place: Place) => place.name.localeCompare(name, undefined, { sensitivity: 'base' }) === 0;
@@ -357,11 +365,19 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
         matches = matches.filter(place => place.road && (!matchesPlace || matchesName(place)))
           .map(place => ({ ...place, kilometres }));
       } else {
-        const mapped = matches.filter(place => place.road && place.category === 'Road');
+        const isMappedRoad = (place: Place) => place.road && place.category === 'Road';
+        const target = namedRoad && normalizeRoadName(namedRoad);
+        const isExact = (place: Place) => normalizeRoadName(place.name) === target;
+        const hasRegionalMatch = matches.some(place => isMappedRoad(place) && isExact(place)
+          && geographicDistance(center, place.center) <= roadNameSearchRadius);
+        const direct = namedRoad && !hasRegionalMatch
+          ? await atlasClient.searchName(center, namedRoad, signal).catch(() => undefined) : [];
+        signal.throwIfAborted();
+        const mapped = matches.filter(place => isMappedRoad(place) && (!direct?.length || isExact(place)));
         const wayIds = [...new Set(mapped.flatMap(place => place.road!.wayIds))];
         const resolved = wayIds.length ? await atlasClient.identify(mapped[0].center, wayIds, query, signal).catch(() => undefined) : [];
         const bySeed = new globalThis.Map<number, RoadIdentity[]>();
-        const seen = new Set<string>();
+        const seen = new Set(direct?.map(road => road.id));
         for (const { road, matches } of resolved ?? []) {
           for (const wayId of matches) {
             const roads = bySeed.get(wayId) ?? [];
@@ -370,8 +386,8 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
           }
         }
         matches = matches.flatMap(place => {
-          if (!place.road || place.category !== 'Road') return [place];
-          const seed = place.road;
+          if (!isMappedRoad(place)) return [place];
+          const seed = place.road!;
           return (bySeed.get(seed.wayIds[0]) ?? []).filter(road => !seen.has(road.id)).map(road => {
             seen.add(road.id);
             return { ...place, name: road.name || place.name,
@@ -379,6 +395,9 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
               road: { ...seed, id: road.id } };
           });
         });
+        if (direct?.length) matches.unshift(...direct.map(({ id, name, center, wayId }) => ({
+          name, detail: '', category: 'Road', center, zoom: 15, road: { id, wayIds: [wayId] },
+        })));
         const normalize = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
         for (const { id, name, center, wayId } of await local) {
           if (!normalize(name).includes(normalize(query)) || seen.has(id)) continue;
@@ -386,11 +405,12 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
           matches.push({ name, detail: 'Personal atlas', category: 'Road', center, zoom: 15, road: { id, wayIds: [] } });
         }
         signal.throwIfAborted();
-        if (!resolved) {
+        if (!resolved || !direct) {
           if (matches.length) showResults(matches);
-          message.textContent = 'Couldn’t load matching roads. Try again.';
+          message.textContent = !direct ? 'Couldn’t check mapped road names. Try again.' : 'Couldn’t load matching roads. Try again.';
           return;
         }
+        if (!features && !matches.length) throw new Error('Place search is unavailable.');
       }
       if (matches.length === 0) {
         message.textContent = kilometres ? 'No matching records.' : 'No matching places.';

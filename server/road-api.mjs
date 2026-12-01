@@ -3,6 +3,7 @@ import { isCoordinates, positionLine, positionRoadLines } from '../src/geography
 import { addedRoadId, hasDetails, isRoadEdits, isRoadLine, roadLines } from '../src/road.ts';
 import { createMappedLookup } from './mapped-roads.mjs';
 import { openRoadStore } from './road-store.mjs';
+import { namedRoadQuery } from '../src/road-search.ts';
 
 const mappedRoadId = /^mapped-([1-9][0-9]{0,14})$/;
 const identityId = /^mapped-(?:road|route)-[1-9][0-9]{0,14}$/;
@@ -98,6 +99,16 @@ export function roadApi() {
             ? [Number(searchParams.get('lon')), Number(searchParams.get('lat'))] : undefined;
           if ((point && !isCoordinates(point)) || (id === 'nearby' && !point)) {
             throw new RequestError(400, 'Choose a location on the map.');
+          }
+          if (id === 'search-name') {
+            const name = namedRoadQuery(searchParams.get('q') ?? '');
+            if (!point || !name) throw new RequestError(400, 'Enter a road name and choose a map location.');
+            const results = await mapped.searchName(name, point).catch(() => {
+              throw new RequestError(502, 'Couldn’t check mapped road names. Try again.');
+            });
+            return reply(response, 200, results.map(({ road, center, wayId }) => ({
+              id: road.id, name: store.get(road.id)?.details.name || road.name || name, center, wayId,
+            })));
           }
           if (id === 'nearby' || id === 'resolve' || id === 'identify') {
             const wayIds = [...new Set(searchParams.getAll('way').map(Number))];

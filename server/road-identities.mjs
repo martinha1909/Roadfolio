@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { geographicDistance, isCoordinates } from '../src/geography.ts';
+import { normalizeRoadName, roadNameSearchRadius } from '../src/road-search.ts';
 
 const ttl = 5 * 60_000;
 const routeMember = member => member.type === 'way' && !/^(alternate|detour|link|spur|proposed)$/.test(member.role);
@@ -71,6 +73,33 @@ function connectedGroups(ways) {
 const usableWay = element => element.type === 'way' && element.nodes?.length >= 2;
 const routeTokens = value => value?.match(/\d+[a-z]?/gi)?.map(token => token.toUpperCase()) ?? [];
 const signedQuery = /^(?:(?:route|highway|autoroute|interstate|[a-z]{1,3})[ -]*)?\d+[a-z]?$/i;
+const nameTags = ['name', 'alt_name', 'old_name', 'name:fr', 'alt_name:fr', 'old_name:fr',
+  'name:en', 'alt_name:en', 'old_name:en'];
+const articles = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'of', 'the']);
+const mainRoads = new Set(['motorway', 'trunk', 'primary']);
+
+function nameVariants(title) {
+  const spaced = title.normalize('NFC').replace(/\p{Pd}/gu, '-').replace(/\s+/g, ' ');
+  const words = spaced.split(/[ -]+/).filter(Boolean).map((word, index) => {
+    const lower = word.toLowerCase();
+    return index > 0 && articles.has(lower) ? lower : lower[0].toUpperCase() + lower.slice(1);
+  });
+  const variants = new Set([spaced, words.join(' ')]);
+  for (let i = 0; i < words.length - 1 && variants.size < 6; i++) {
+    if (articles.has(words[i]) || articles.has(words[i + 1])) continue;
+    variants.add([...words.slice(0, i), `${words[i]}-${words[i + 1]}`, ...words.slice(i + 2)].join(' '));
+  }
+  return [...variants];
+}
+
+function regionalBounds([lon, lat]) {
+  const latitudeRange = roadNameSearchRadius / 111_200;
+  const longitudeRange = Math.min(180, latitudeRange / Math.cos(lat * Math.PI / 180));
+  const wrap = value => ((value + 540) % 360) - 180;
+  return [Math.max(-90, lat - latitudeRange), longitudeRange === 180 ? -180 : wrap(lon - longitudeRange),
+    Math.min(90, lat + latitudeRange), longitudeRange === 180 ? 180 : wrap(lon + longitudeRange)]
+    .map(value => value.toFixed(4)).join(',');
+}
 
 function routeMatchesQuery(route, title) {
   if (!title) return false;
@@ -107,12 +136,12 @@ export function createRoadIdentities(loadWays, isMappedWay, sourceRoad) {
     return value;
   }
 
-  function makeRoad(ways, route, ref) {
+  function makeRoad(ways, route, ref, named = ways) {
     const sources = new Map(ways.map(way => [way.id, sourceRoad(way)]));
     const usable = ways.filter(way => sources.get(way.id));
     if (!usable.length) return;
     const ordered = orderWays(usable);
-    const { id: localId, anchor, name } = namedRoadIdentity(usable, ref);
+    const { id: localId, anchor, name } = namedRoadIdentity(named.filter(way => sources.get(way.id)), ref);
     if (!route && usable.length === 1) return remember(localId, sources.get(anchor));
     const pieces = ordered.map(({ way, reverse }) => {
       const road = sources.get(way.id);
@@ -148,12 +177,45 @@ export function createRoadIdentities(loadWays, isMappedWay, sourceRoad) {
 
   async function loadConnected(seeds, key, value, point, summaries) {
     const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const query = `way(id:${seeds.map(seed => seed.id).join(',')}); complete(256) { >; way(bn)["highway"][${key}~${JSON.stringify(`^${escaped}$`)},i]; }; out ${summaries ? 'body' : 'geom'};`;
-    const elements = await loadWays(query, point);
+    const output = summaries ? 'body' : 'geom';
+    const matches = way => usableWay(way) && isMappedWay(way) && (summaries || sourceRoad(way))
+      && way.tags[key]?.toLowerCase() === value.toLowerCase();
+    let elements;
+    if (point && key === 'name' && seeds.some(way => mainRoads.has(way.tags.highway))) {
+      const tagged = [...new Set(seeds.map(way => way.tags.name))]
+        .map(name => `way["name"=${JSON.stringify(name)}];`);
+      const query = `(${tagged.join('')}); way._["highway"](${regionalBounds(point)})->.named;
+node(w.named:1,-1)->.ends;
+(.named; way(bn.ends)["highway"]["bridge"]["bridge"!="no"]; way(bn.ends)["highway"]["tunnel"]["tunnel"!="no"];
+way(bn.ends)["highway"][!"name"][!"ref"](if:length()<500);); out ${output} 1201;`;
+      const regional = await loadWays(query, point).catch(() => []);
+      const named = regional.filter(matches);
+      const namedIds = new Set(named.map(way => way.id));
+      if (regional.length < 1201 && seeds.every(way => namedIds.has(way.id))) {
+        const endpoints = new Map();
+        for (const way of named) {
+          for (const node of [way.nodes[0], way.nodes.at(-1)]) {
+            if (!endpoints.has(node)) endpoints.set(node, new Set());
+            endpoints.get(node).add(way.tags.highway);
+          }
+        }
+        // A structure joins a road only when the named road continues at both of its ends.
+        const connectors = regional.filter(way => !namedIds.has(way.id) && usableWay(way) && isMappedWay(way)
+          && endpoints.get(way.nodes[0])?.has(way.tags.highway)
+          && endpoints.get(way.nodes.at(-1))?.has(way.tags.highway));
+        elements = [...named, ...connectors];
+      }
+    }
+    if (!elements) {
+      const query = `way(id:${seeds.map(seed => seed.id).join(',')}); complete(256) { >; way(bn)["highway"][${key}~${JSON.stringify(`^${escaped}$`)},i]; }; out ${output};`;
+      elements = (await loadWays(query, point)).filter(matches);
+    }
     const ref = key === 'ref' ? value : undefined;
-    return connectedGroups(elements.filter(way => usableWay(way) && isMappedWay(way)
-      && (summaries || sourceRoad(way)) && way.tags[key]?.toLowerCase() === value.toLowerCase()))
-      .map(ways => ({ ways, road: summaries ? namedRoadIdentity(ways, ref) : makeRoad(ways, undefined, ref) }));
+    return connectedGroups(elements).flatMap(ways => {
+      const named = ways.filter(matches);
+      if (!named.length) return [];
+      return [{ ways, road: summaries ? namedRoadIdentity(named, ref) : makeRoad(ways, undefined, ref, named) }];
+    });
   }
 
   async function resolve(wayIds, point, query, summaries = false) {
@@ -231,9 +293,48 @@ export function createRoadIdentities(loadWays, isMappedWay, sourceRoad) {
     return [...matches.values()];
   }
 
+  async function searchName(title, point) {
+    const variants = nameVariants(title);
+    const key = `name-${point.join(',')}-${JSON.stringify(variants)}`;
+    const existing = cached(key);
+    if (existing) return existing;
+
+    // Fetch indexed tag values first and apply the regional filter to their union.
+    const selectors = nameTags.flatMap(tag => variants.map(name =>
+      `way[${JSON.stringify(tag)}=${JSON.stringify(name)}];`));
+    const ways = await loadWays(`(${selectors.join('')}); way._["highway"](${regionalBounds(point)}); out center;`, point);
+    const byName = new Map();
+    const locations = new Map();
+    for (const way of ways) {
+      const center = [way.center?.lon, way.center?.lat];
+      if (!isMappedWay(way) || !usableWay(way) || !isCoordinates(center)) continue;
+      const distance = geographicDistance(point, center);
+      if (distance > roadNameSearchRadius) continue;
+      const name = normalizeRoadName(way.tags.ref ?? way.tags.name ?? title);
+      if (!byName.has(name)) byName.set(name, []);
+      byName.get(name).push(way);
+      locations.set(way.id, { center, distance });
+    }
+
+    const candidates = [...byName.values()].flatMap(connectedGroups).map(ways => {
+      const nearest = ways.reduce((a, b) => locations.get(a.id).distance <= locations.get(b.id).distance ? a : b);
+      return { id: nearest.id, extent: ways.some(way => mainRoads.has(way.tags.highway)) ? ways.length : 0,
+        ...locations.get(nearest.id) };
+    }).sort((a, b) => b.extent - a.extent || a.distance - b.distance).slice(0, 5);
+    const results = await resolve(candidates.map(candidate => candidate.id), candidates[0]?.center ?? point, title, true);
+    const matches = new Map();
+    for (const { id, center } of candidates) {
+      for (const { road, matches: wayIds } of results) {
+        if (wayIds.includes(id) && !matches.has(road.id)) matches.set(road.id, { road, center, wayId: id });
+      }
+    }
+    return remember(key, [...matches.values()]);
+  }
+
   return {
     resolve,
     identify: (wayIds, point, query) => resolve(wayIds, point, query, true),
+    searchName,
     async byIdentity(id, point) {
       const existing = cached(id);
       if (existing) return existing;
