@@ -1,6 +1,7 @@
+import type { Coordinates } from './geography';
 import type { FitBoundsOptions, GeoJSONSource, Map } from 'maplibre-gl';
 import { searchPinId } from './map-labels';
-import { connectedRoadQuery, fetchOverpass, type Coordinates } from './overpass';
+import { connectedRoadQuery, fetchOverpass } from './overpass';
 
 type RoadShape = {
   lines: Coordinates[][];

@@ -1,12 +1,15 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import { initPlaceSearch } from './place-search';
+import { initAtlasRoadLayers } from './atlas-roads';
 import { initRoadFilters } from './road-filters';
 
 const mapContainer = document.querySelector<HTMLElement>('#map')!;
 const statusPanel = document.querySelector<HTMLElement>('#map-status')!;
 const statusMessage = document.querySelector<HTMLElement>('#map-message')!;
 const retryButton = document.querySelector<HTMLButtonElement>('#map-retry')!;
+const toolsToggle = document.querySelector<HTMLButtonElement>('#map-tools-toggle')!;
+const toolsPanel = document.querySelector<HTMLElement>('#map-tools-panel')!;
 let mapReady = false;
 
 function showStatus(message: string, retry = false): void {
@@ -22,6 +25,11 @@ function showMapUnavailable(): void {
     showStatus('You’re offline. Connect to the internet to load the map.');
   }
 }
+
+toolsToggle.addEventListener('click', () => {
+  toolsPanel.hidden = !toolsPanel.hidden;
+  toolsToggle.setAttribute('aria-expanded', String(!toolsPanel.hidden));
+});
 
 retryButton.addEventListener('click', () => window.location.reload());
 window.addEventListener('offline', showMapUnavailable);
@@ -41,9 +49,10 @@ if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigat
 
 if (navigator.onLine) {
   try {
-    const [{ createMap }, { initMapViews }] = await Promise.all([
+    const [{ createMap }, { initMapViews }, { initRoadEditor }] = await Promise.all([
       import('./map'),
       import('./map-views'),
+      import('./road-editor'),
     ]);
     const map = createMap(mapContainer);
     map.on('sourcedata', ({ coord }) => {
@@ -58,11 +67,13 @@ if (navigator.onLine) {
     });
     map.once('style.load', () => {
       initPlaceSearch(document.querySelector<HTMLFormElement>('#place-search')!, map);
-      initRoadFilters(document.querySelector<HTMLDetailsElement>('#road-filters')!, map);
+      const atlas = initAtlasRoadLayers(map);
+      const filters = initRoadFilters(document.querySelector<HTMLDetailsElement>('#road-filters')!, map, atlas);
       const mapOptions = document.querySelector<HTMLDetailsElement>('#map-options')!;
       initMapViews(mapOptions, map);
       mapOptions.open = true;
       mapOptions.hidden = false;
+      initRoadEditor(map, atlas, filters);
     });
   } catch (error) {
     console.error('Roadfolio could not start the map.', error);

@@ -1,0 +1,182 @@
+import { Marker, type GeoJSONSource, type Map, type MapMouseEvent } from 'maplibre-gl';
+import type { Feature, Point as GeoPoint, LineString } from 'geojson';
+import { positionLine, type Coordinates } from './geography';
+import { maxRoadPoints } from './road';
+
+export type DrawingMode = 'points' | 'freehand' | 'pan' | 'stretch' | 'view';
+const sourceId = 'roadfolio-road-draft';
+
+export function initRoadDrawing(
+  map: Map,
+  onLine: (line: Coordinates[], selected?: number) => void,
+  onVertex: (index: number) => void,
+  onMessage: (message: string) => void,
+) {
+  map.addSource(sourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({
+    id: sourceId, source: sourceId, type: 'line',
+    paint: { 'line-color': ['match', ['get', 'part'], 'stretch', '#f4a842', '#156ddd'],
+      'line-width': ['match', ['get', 'part'], 'stretch', 8, 4] },
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+  });
+  map.addLayer({
+    id: `${sourceId}-points`, source: sourceId, type: 'circle',
+    filter: ['==', ['geometry-type'], 'Point'],
+    paint: { 'circle-color': ['match', ['get', 'part'], 'stretch', '#f4a842', '#156ddd'],
+      'circle-radius': 6, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 },
+  });
+
+  const canvas = map.getCanvasContainer();
+  let mode: DrawingMode = 'view';
+  let line: Coordinates[] = [];
+  let markers: Marker[] = [];
+  let restorePan = false;
+  let restoreTouchZoom = false;
+  let restoreDoubleClick = false;
+  let stroke: { id: number; points: Coordinates[]; x: number; y: number } | undefined;
+  let ignoreClickUntil = 0;
+
+  function render(points: Coordinates[], start?: number, end?: number) {
+    const features: Feature<LineString | GeoPoint>[] = [];
+    if (points.length >= 2) {
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: points }, properties: {} });
+      if (start !== undefined) {
+        const path = positionLine(points);
+        if (end !== undefined) {
+          const coordinates = path.section(Math.min(start, end), Math.max(start, end));
+          features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates },
+            properties: { part: 'stretch' } });
+        }
+        for (const fraction of end === undefined ? [start] : [start, end]) {
+          features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: path.pointAt(fraction) },
+            properties: { part: 'stretch' } });
+        }
+      }
+    } else if (points.length) {
+      features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: points[0] }, properties: {} });
+    }
+    map.getSource<GeoJSONSource>(sourceId)?.setData({ type: 'FeatureCollection', features });
+  }
+
+  function setMode(next: DrawingMode) {
+    if (mode === next) return;
+    if (mode === 'freehand') {
+      if (restorePan) map.dragPan.enable();
+      if (restoreTouchZoom) map.touchZoomRotate.enable();
+    }
+    if (mode === 'points' && restoreDoubleClick) map.doubleClickZoom.enable();
+    mode = next;
+    if (mode === 'freehand') {
+      restorePan = map.dragPan.isEnabled();
+      restoreTouchZoom = map.touchZoomRotate.isEnabled();
+      map.dragPan.disable();
+      map.touchZoomRotate.disable();
+    }
+    if (mode === 'points') {
+      restoreDoubleClick = map.doubleClickZoom.isEnabled();
+      map.doubleClickZoom.disable();
+    }
+    canvas.classList.toggle('road-freehand', mode === 'freehand');
+    map.getCanvas().style.cursor = mode === 'points' || mode === 'freehand' || mode === 'stretch' ? 'crosshair' : '';
+  }
+
+  function coordinate(event: PointerEvent): Coordinates {
+    const { left, top } = canvas.getBoundingClientRect();
+    return map.unproject([event.clientX - left, event.clientY - top]).wrap().toArray();
+  }
+
+  canvas.addEventListener('pointerdown', event => {
+    if (mode !== 'freehand' || event.target !== map.getCanvas() || event.button !== 0 || stroke) return;
+    event.preventDefault();
+    const start = coordinate(event);
+    if (line.length && map.project(start).dist(map.project(line.at(-1)!)) > 22) {
+      onMessage('Start at the end of the line to continue it, or choose Clear line.');
+      return;
+    }
+    stroke = { id: event.pointerId, points: [...line, ...(line.length ? [] : [start])],
+      x: event.clientX, y: event.clientY };
+    canvas.setPointerCapture(event.pointerId);
+    onMessage('');
+    render(stroke.points);
+  });
+
+  canvas.addEventListener('pointermove', event => {
+    if (stroke?.id !== event.pointerId || stroke.points.length >= maxRoadPoints) return;
+    if (Math.hypot(event.clientX - stroke.x, event.clientY - stroke.y) < 8) return;
+    const point = coordinate(event);
+    stroke.points.push(point);
+    stroke.x = event.clientX;
+    stroke.y = event.clientY;
+    render(stroke.points);
+  });
+
+  canvas.addEventListener('pointerup', event => {
+    if (stroke?.id !== event.pointerId) return;
+    const points = stroke.points;
+    if (points.length < maxRoadPoints && Math.hypot(event.clientX - stroke.x, event.clientY - stroke.y) >= 2) {
+      points.push(coordinate(event));
+    }
+    stroke = undefined;
+    ignoreClickUntil = performance.now() + 250;
+    onLine(points);
+  });
+
+  function cancelStroke(event: PointerEvent) {
+    if (stroke?.id !== event.pointerId) return;
+    stroke = undefined;
+    render(line);
+  }
+  canvas.addEventListener('pointercancel', cancelStroke);
+  canvas.addEventListener('lostpointercapture', cancelStroke);
+
+  return {
+    show(points: Coordinates[], next: DrawingMode, selected?: number, start?: number, end?: number) {
+      setMode(next);
+      line = points;
+      render(points, start, end);
+      markers.forEach(marker => marker.remove());
+      markers = [];
+      if (mode !== 'points') return;
+
+      markers = points.map((point, i) => {
+        const element = document.createElement('button');
+        element.type = 'button';
+        element.className = 'road-vertex';
+        element.setAttribute('aria-label', `Road point ${i + 1}`);
+        element.setAttribute('aria-pressed', String(i === selected));
+        const marker = new Marker({ element, draggable: true }).setLngLat(point).addTo(map);
+        const moved = () => {
+          const copy = [...line];
+          copy[i] = marker.getLngLat().wrap().toArray();
+          return copy;
+        };
+        element.addEventListener('click', event => {
+          event.stopPropagation();
+          markers.forEach((other, index) => other.getElement().setAttribute('aria-pressed', String(index === i)));
+          onVertex(i);
+        });
+        marker.on('drag', () => render(moved()));
+        marker.on('dragend', () => onLine(moved(), i));
+        return marker;
+      });
+    },
+    addPoint(event: MapMouseEvent) {
+      if (mode !== 'points' || performance.now() < ignoreClickUntil) return;
+      if (line.length >= maxRoadPoints) {
+        onMessage('This road has reached the point limit.');
+        return;
+      }
+      const next = [...line];
+      const point = event.lngLat.wrap().toArray();
+      let index = line.length;
+      if (line.length > 1) {
+        const path = positionLine(line);
+        const projected = path.project(point);
+        if (projected.fraction > 0 && projected.fraction < 1
+            && map.project(path.pointAt(projected.fraction)).dist(event.point) <= 14) index = projected.segment + 1;
+      }
+      next.splice(index, 0, point);
+      onLine(next, index);
+    },
+  };
+}

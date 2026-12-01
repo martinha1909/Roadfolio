@@ -3,7 +3,7 @@ import { setSearchLabels } from './map-labels';
 import { fetchRoadShape, roadShapeFromLines, setRoadHighlight } from './road-highlight';
 import { fetchRoadKilometres, findPublishedRoad, formatKilometres, type KilometreRange } from './road-kilometres';
 import { createSearchHistory } from './search-history';
-import type { Coordinates } from './overpass';
+import type { Coordinates } from './geography';
 
 export type Place = {
   name: string;

@@ -1,20 +1,16 @@
+import { isCoordinates } from './geography';
 import type { Place } from './place-search';
 
 const storageKey = 'roadfolio:recent-searches';
 const historyLimit = 5;
-
-function isCoordinatePair(value: unknown): boolean {
-  return Array.isArray(value) && value.length === 2 && value.every(Number.isFinite)
-    && Math.abs(value[0]) <= 180 && Math.abs(value[1]) <= 90;
-}
 
 function isStoredPlace(value: unknown): value is Place {
   if (!value || typeof value !== 'object') return false;
   const { name, detail, category, center, zoom, bounds, road, kilometres } = value as Partial<Place>;
   if (typeof name !== 'string' || !name || typeof detail !== 'string') return false;
   if (category !== undefined && typeof category !== 'string') return false;
-  if (!isCoordinatePair(center) || !Number.isFinite(zoom)) return false;
-  if (bounds !== undefined && !(Array.isArray(bounds) && bounds.length === 2 && bounds.every(isCoordinatePair))) {
+  if (!isCoordinates(center) || !Number.isFinite(zoom)) return false;
+  if (bounds !== undefined && !(Array.isArray(bounds) && bounds.length === 2 && bounds.every(isCoordinates))) {
     return false;
   }
   if (kilometres !== undefined && (!road || !kilometres || !Number.isFinite(kilometres.start) || kilometres.start < 0

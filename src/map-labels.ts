@@ -1,5 +1,6 @@
 import type { ExpressionSpecification, GeoJSONSource, Map } from 'maplibre-gl';
-import type { Coordinates } from './overpass';
+import type { Coordinates } from './geography';
+import { landBackground } from './landscape-style';
 
 const searchLabelId = 'roadfolio-search-label';
 export const searchPinId = 'roadfolio-search-pin';
@@ -13,16 +14,35 @@ const placeLabelSizes: Record<string, ExpressionSpecification> = {
   label_city_capital: ['interpolate', ['linear'], ['zoom'], 4, 13, 7, 15, 11, 21],
 };
 
-export function stylePlaceLabels(map: Map): void {
+export const roadLabelPaint = {
+  'text-color': '#34435B',
+  'text-halo-color': landBackground,
+  'text-halo-width': 1.1,
+  'text-halo-blur': 0.25,
+};
+
+export function styleBasemapLabels(map: Map): void {
+  const waterLabelPaint = { ...roadLabelPaint, 'text-color': '#35596D' };
+  for (const layer of map.getStyle().layers) {
+    if (layer.type !== 'symbol') continue;
+    const source = layer['source-layer'];
+    const paint = layer.id.startsWith('highway-name-') ? roadLabelPaint
+      : source === 'water_name' || source === 'waterway' ? waterLabelPaint : undefined;
+    if (paint) {
+      for (const property of Object.keys(paint) as (keyof typeof paint)[]) {
+        map.setPaintProperty(layer.id, property, paint[property]);
+      }
+    }
+  }
   for (const [id, size] of Object.entries(placeLabelSizes)) {
     const layer = map.getLayer(id);
     if (layer?.type !== 'symbol' || layer.sourceLayer !== 'place') continue;
     map.setLayoutProperty(id, 'text-size', size);
     map.setLayoutProperty(id, 'text-font', ['Noto Sans Bold']);
-    map.setPaintProperty(id, 'text-color', '#1e2b26');
-    map.setPaintProperty(id, 'text-halo-color', '#fff');
-    map.setPaintProperty(id, 'text-halo-width', 1.5);
-    map.setPaintProperty(id, 'text-halo-blur', 0.35);
+    map.setPaintProperty(id, 'text-color', '#292D31');
+    map.setPaintProperty(id, 'text-halo-color', landBackground);
+    map.setPaintProperty(id, 'text-halo-width', 1.2);
+    map.setPaintProperty(id, 'text-halo-blur', 0.25);
   }
 }
 

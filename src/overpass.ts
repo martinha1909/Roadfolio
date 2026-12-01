@@ -1,5 +1,3 @@
-export type Coordinates = [longitude: number, latitude: number];
-
 export type OverpassElement = {
   type: string;
   id: number;
@@ -22,15 +20,16 @@ export async function fetchOverpass(
   query: string,
   countryCode: string | undefined,
   signal: AbortSignal,
+  useGet = false,
 ): Promise<OverpassElement[]> {
-  const endpoint = countryCode === 'CA' || countryCode === 'US'
+  const endpoint = new URL(countryCode === 'CA' || countryCode === 'US'
     ? 'https://ovp.dresel.systems/api-na/interpreter'
-    : 'https://overpass.private.coffee/api/interpreter';
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    body: new URLSearchParams({ data: `[out:json][timeout:12];\n${query}` }),
-    signal,
-  });
+    : 'https://overpass.private.coffee/api/interpreter');
+  const request = new URLSearchParams({ data: `[out:json][timeout:${useGet ? 8 : 12}];\n${query}` });
+  if (useGet) endpoint.search = request.toString();
+  const response = await fetch(endpoint, useGet
+    ? { signal, headers: { 'User-Agent': 'Roadfolio atlas editor' } }
+    : { method: 'POST', body: request, signal });
   if (!response.ok) throw new Error(`Overpass returned HTTP ${response.status}`);
   const data = await response.json() as { elements?: OverpassElement[]; remark?: string } | null;
   if (!Array.isArray(data?.elements) || data.remark) throw new Error('Incomplete Overpass response');

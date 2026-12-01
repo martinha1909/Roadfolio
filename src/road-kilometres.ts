@@ -1,4 +1,5 @@
-import { connectedRoadQuery, fetchOverpass, type Coordinates, type OverpassElement } from './overpass';
+import { geographicDistance, type Coordinates } from './geography';
+import { connectedRoadQuery, fetchOverpass, type OverpassElement } from './overpass';
 
 export type KilometreRange = { start: number; end?: number };
 
@@ -70,22 +71,13 @@ function orderRoad(ways: readonly OverpassElement[]): RouteVertex[] | undefined 
   while (current !== undefined && path.length < nodes.size) {
     const node: RoadNode = nodes.get(current)!;
     const last = path.at(-1);
-    if (last) along += distance(last.center, node.center);
+    if (last) along += geographicDistance(last.center, node.center);
     path.push({ center: node.center, along });
     const next: number | undefined = [...node.neighbors].find(id => id !== previous);
     previous = current;
     current = next;
   }
   if (path.length === nodes.size && current === undefined && along > 0) return path;
-}
-
-function distance(a: Coordinates, b: Coordinates): number {
-  const radians = Math.PI / 180;
-  const dLat = (b[1] - a[1]) * radians;
-  const dLon = (b[0] - a[0]) * radians;
-  const h = Math.sin(dLat / 2) ** 2
-    + Math.cos(a[1] * radians) * Math.cos(b[1] * radians) * Math.sin(dLon / 2) ** 2;
-  return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
 function interpolate(a: Coordinates, b: Coordinates, fraction: number): Coordinates {
@@ -106,7 +98,7 @@ function projectMarker(path: readonly RouteVertex[], marker: Marker): LocatedMar
     const y = marker.center[1] - a.center[1];
     const fraction = Math.max(0, Math.min(1, (x * dx + y * dy) / (dx ** 2 + dy ** 2)));
     const projected = interpolate(a.center, b.center, fraction);
-    const gap = distance(projected, marker.center);
+    const gap = geographicDistance(projected, marker.center);
     if (gap < closest) {
       closest = gap;
       best = { ...marker, along: a.along + fraction * (b.along - a.along) };
@@ -189,7 +181,7 @@ out body;`;
     const matches = markers.filter(marker => marker.kilometre === range.start);
     if (matches.length) {
       const first = matches[0];
-      if (matches.some(marker => distance(marker.center, first.center) > 50)) return { issue: 'route' };
+      if (matches.some(marker => geographicDistance(marker.center, first.center) > 50)) return { issue: 'route' };
       return { points: [first] };
     }
   }

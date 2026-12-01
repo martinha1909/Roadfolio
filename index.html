@@ -14,40 +14,47 @@
     <main>
       <div id="map" role="region" aria-label="Interactive road map"></div>
       <header class="map-tools">
-        <div class="wordmark">
-          <img src="./icons/icon-192.png" width="32" height="32" alt="">
-          <h1>Roadfolio</h1>
-        </div>
-        <form id="place-search" class="place-search" role="search" aria-label="Place search" hidden>
-          <div class="place-search-field">
-            <input id="place-query" type="text" inputmode="search" role="combobox" aria-label="Search for a place"
-              aria-autocomplete="list" aria-controls="place-results" aria-expanded="false"
-              autocomplete="off" enterkeyhint="search" placeholder="Search for a place">
-            <button id="place-clear" type="button" aria-label="Clear search" hidden><span aria-hidden="true">×</span></button>
-          </div>
-          <div class="kilometre-filter">
-            <label class="kilometre-mode">
-              Kilometres
-              <select id="kilometre-mode">
-                <option value="off">Off</option>
-                <option value="at">At</option>
-                <option value="range">Range</option>
-              </select>
-            </label>
-            <div id="kilometre-fields" class="kilometre-fields" hidden>
-              <input id="kilometre-start" type="text" inputmode="decimal" enterkeyhint="search" autocomplete="off"
-                aria-label="Kilometre" placeholder="Kilometre" disabled>
-              <input id="kilometre-end" type="text" inputmode="decimal" enterkeyhint="search" autocomplete="off"
-                aria-label="End kilometre" placeholder="End km" hidden disabled>
+        <h1 class="map-tools-title">
+          <button id="map-tools-toggle" class="wordmark" type="button" aria-controls="map-tools-panel" aria-expanded="true">
+            <img src="./icons/icon-192.png" width="32" height="32" alt="">
+            <span>Roadfolio</span>
+          </button>
+        </h1>
+        <div id="map-tools-panel">
+          <form id="place-search" class="place-search" role="search" aria-label="Place search" hidden>
+            <div class="place-search-field">
+              <input id="place-query" type="text" inputmode="search" role="combobox" aria-label="Search for a place"
+                aria-autocomplete="list" aria-controls="place-results" aria-expanded="false"
+                autocomplete="off" enterkeyhint="search" placeholder="Search for a place">
+              <button id="place-clear" type="button" aria-label="Clear search" hidden><span aria-hidden="true">×</span></button>
             </div>
+            <div class="kilometre-filter">
+              <label class="kilometre-mode">
+                Kilometres
+                <select id="kilometre-mode">
+                  <option value="off">Off</option>
+                  <option value="at">At</option>
+                  <option value="range">Range</option>
+                </select>
+              </label>
+              <div id="kilometre-fields" class="kilometre-fields" hidden>
+                <input id="kilometre-start" type="text" inputmode="decimal" enterkeyhint="search" autocomplete="off"
+                  aria-label="Kilometre" placeholder="Kilometre" disabled>
+                <input id="kilometre-end" type="text" inputmode="decimal" enterkeyhint="search" autocomplete="off"
+                  aria-label="End kilometre" placeholder="End km" hidden disabled>
+              </div>
+            </div>
+            <button type="submit" hidden>Search</button>
+            <div id="place-results-panel" hidden>
+              <p id="place-recent-heading" aria-hidden="true" hidden>Recent searches</p>
+              <ul id="place-results" role="listbox" aria-label="Matching places"></ul>
+            </div>
+            <p id="place-search-message" role="status"></p>
+          </form>
+          <div id="road-tools" class="road-tools" hidden>
+            <button type="button" id="add-road">Add road</button>
           </div>
-          <button type="submit" hidden>Search</button>
-          <div id="place-results-panel" hidden>
-            <p id="place-recent-heading" aria-hidden="true" hidden>Recent searches</p>
-            <ul id="place-results" role="listbox" aria-label="Matching places"></ul>
-          </div>
-          <p id="place-search-message" role="status"></p>
-        </form>
+        </div>
       </header>
       <details id="map-options" class="map-options" open hidden>
         <summary>Map controls</summary>
@@ -60,16 +67,77 @@
             <details id="road-filters" class="road-filters" open hidden>
               <summary>Road legend</summary>
               <div class="road-legend-items">
-                <label><input type="checkbox" value="paved" checked>Paved</label>
-                <label><input type="checkbox" value="unpaved" checked>Unpaved</label>
-                <label><input type="checkbox" value="unknown" checked>Unknown surface</label>
-                <label class="road-access-option"><input type="checkbox" value="no-public-access" checked>No public access</label>
+                <fieldset class="road-legend-group">
+                  <legend>Surface</legend>
+                  <label><input type="checkbox" value="paved" checked>Paved<span class="road-legend-sample" aria-hidden="true"></span></label>
+                  <label><input type="checkbox" value="unpaved" checked>Unpaved<span class="road-legend-sample" aria-hidden="true"></span></label>
+                  <label><input type="checkbox" value="unknown" checked>Unknown surface<span class="road-legend-sample" aria-hidden="true"></span></label>
+                </fieldset>
+                <fieldset class="road-legend-group">
+                  <legend>Restrictions</legend>
+                  <label><input type="checkbox" value="no-public-access" checked>No public access<span class="road-legend-sample" aria-hidden="true"></span></label>
+                  <label><input type="checkbox" value="closed" checked>Closed<span class="road-legend-sample" aria-hidden="true"></span></label>
+                  <label><input type="checkbox" value="unsuitable-for-cars" checked>Specialized vehicle required<span class="road-legend-sample" aria-hidden="true"></span></label>
+                </fieldset>
               </div>
             </details>
             <button id="terrain-toggle" class="map-view-toggle" type="button" aria-pressed="false" hidden>Terrain</button>
           </div>
         </div>
       </details>
+      <section id="road-editor" class="road-editor" aria-labelledby="road-editor-title" hidden>
+        <header class="road-editor-header">
+          <h2 id="road-editor-title">Edit road</h2>
+          <button type="button" id="road-finish-shape" hidden>Done</button>
+          <button type="button" id="road-close" aria-label="Close road editor">×</button>
+        </header>
+        <p id="road-instructions"></p>
+        <fieldset id="road-editor-controls">
+          <div id="road-choices" hidden>
+            <details id="road-choice-menu" class="road-choice-menu">
+              <summary id="road-choice-label">Choose a road</summary>
+              <div id="road-choice" role="group" aria-label="Roads at this point"></div>
+            </details>
+            <div class="road-editor-actions">
+              <button type="button" id="road-edit-choice" disabled>Edit selected road</button>
+            </div>
+          </div>
+          <div id="road-shape-tools" class="road-editor-actions" hidden>
+            <button type="button" id="road-points">Points</button>
+            <button type="button" id="road-freehand">Freehand</button>
+            <button type="button" id="road-pan">Pan map</button>
+            <button type="button" id="road-undo">Undo shape</button>
+            <button type="button" id="road-remove-point" hidden>Remove point</button>
+            <button type="button" id="road-clear-line" hidden>Clear line</button>
+          </div>
+          <form id="road-details" hidden>
+            <div class="road-scope-row">
+              <label>Apply details to <select id="road-scope"></select></label>
+              <button type="button" id="road-add-stretch">Add segment</button>
+            </div>
+            <div id="road-stretch-tools" class="road-editor-actions" hidden>
+              <button type="button" id="road-change-stretch">Change endpoints</button>
+              <button type="button" id="road-remove-stretch">Remove segment details</button>
+            </div>
+            <div class="road-details-fields">
+              <label class="road-name-field">Name <input id="road-name" maxlength="160" type="text"></label>
+              <label class="road-detail-flag"><input id="road-surface" type="checkbox">Unpaved</label>
+              <label class="road-detail-flag"><input id="road-closure" type="checkbox">Closed</label>
+              <label class="road-detail-flag"><input id="road-passenger" type="checkbox">Specialized vehicle required</label>
+              <label class="road-detail-flag"><input id="road-access" type="checkbox">No public access</label>
+            </div>
+            <div class="road-editor-actions">
+              <button type="submit" id="road-save">Save road</button>
+              <button type="button" id="road-edit-shape">Edit shape</button>
+              <button type="button" id="road-delete">Delete road</button>
+              <button type="button" id="road-reset">Reset my changes</button>
+            </div>
+          </form>
+          <button type="button" id="road-cancel-stretch" hidden>Cancel segment selection</button>
+          <button type="button" id="road-retry" hidden>Retry loading atlas</button>
+        </fieldset>
+        <p id="road-message" role="status"></p>
+      </section>
       <section id="map-status" class="map-status" aria-label="Map status">
         <p id="map-message" role="status">Loading map…</p>
         <button id="map-retry" type="button" hidden>Retry</button>

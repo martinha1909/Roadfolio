@@ -53,6 +53,34 @@ for Canada and the US and from [Private.coffee's Overpass service] elsewhere.
 These public services can be slow or unavailable when busy. Clear the search
 or select another result to remove the highlight.
 
+## Add and correct roads
+
+- Choose **Add road** and use **Points** to place and drag vertices or
+  **Freehand** to trace a line. In freehand mode, use **Pan map** to move
+  between strokes. Select **Done** to add details and save. A new road
+  defaults to paved, open, public, and suitable for a standard car.
+- Tap a road to open its editor. Tap another road to switch, with confirmation
+  if there are unsaved changes. When several roads are under the tap, hover
+  over or focus a choice to preview it. On touchscreens, tap a choice to
+  preview it. Then choose **Edit selected road**. If the basemap combines
+  several roads at a lower zoom, zoom in for more precise selection.
+- Use **Add segment** and tap two positions on the highlighted line to give
+  that segment its own details. Later segments take precedence for any
+  overlapping fields. After changing a road's shape, review the saved segment
+  endpoints before saving.
+
+The preview and development server both serve the shared atlas API on the
+app's address. Roads and corrections are stored in
+`exploration-data/roads.sqlite` on the VM, outside Git. Refresh on your other
+device to see changes. While the VM is unreachable, the open editor keeps its
+draft available for retry. Use this preview on a trusted network because it
+grants atlas access to devices that can reach it.
+
+Default-road corrections apply to one original OpenStreetMap way at a time.
+When the basemap combines several ways, tap near the road and choose the
+source section to correct. The atlas shows the correction for that section.
+A merged basemap line or label can still appear underneath.
+
 ## Build and test installation
 
 ```sh
@@ -115,17 +143,22 @@ provider's credit for OpenMapTiles and OpenStreetMap. The underlying
 OpenStreetMap data is licensed under the [Open Database License][osm-license].
 
 **Map controls** collapses the road legend and Terrain controls together.
-The road legend in the lower-left corner shows mapped surfaces and **No public access**.
-It opens on every page load. Select **Road legend** to collapse or expand it.
-Dark red dashes mark stretches that the tiles flag as private or restricted.
-The checkbox hides those stretches without changing the surface filters.
-Roads with unknown access stay visible. These markings describe mapped access
-restrictions. Gate status and passenger-car suitability require other data.
+The road legend groups surface colours and restriction markings. It opens on
+each page load. Burgundy dashes mark no public access, a solid red line marks
+closures, and short purple dashes mark a specialized vehicle requirement.
+Each checkbox filters the corresponding roads. Roadfolio uses tile access
+tags and saved atlas corrections for these markings.
 
-The **Terrain** toggle shows hill shading and colors for mapped forest,
-farmland, and developed areas. **Contours** adds elevation lines and labels
-in meters and starts off on each page load. The land
-cover and land use come from the OpenFreeMap tiles. Roadfolio fetches elevation
+Highway shields use route numbers and network tags from the tiles. Roadfolio
+uses Liberty's US Highway sprites and bundles artwork from
+[OpenStreetMap Americana][shield-art] under [CC0 1.0][shield-license] for
+supported Canadian, US Interstate, and US state systems. Other numbered routes use a neutral
+shield.
+
+The **Terrain** toggle adds hill shading and shows mapped farmland and
+additional developed areas. Land cover comes from the OpenFreeMap tiles.
+**Contours** adds elevation lines and labels in meters and starts off on
+each page load. Roadfolio fetches elevation
 tiles from [Mapterhorn] and generates contours in a browser worker using
 `maplibre-contour`. The public elevation endpoint may be used in accordance with
 the original data licenses. The map links to the [elevation source credits][mapterhorn-attribution].
@@ -149,6 +182,8 @@ or its numbering is ambiguous, Roadfolio reports that it cannot resolve it.
 
 [MapLibre GL JS]: https://maplibre.org/maplibre-gl-js/docs/
 [OpenFreeMap]: https://openfreemap.org/
+[shield-art]: https://github.com/osm-americana/openstreetmap-americana/tree/30f4ac9cbec1a36b2135ee31aa1fb3357e7131e4/icons
+[shield-license]: https://github.com/osm-americana/openstreetmap-americana/blob/30f4ac9cbec1a36b2135ee31aa1fb3357e7131e4/LICENSE
 [Mapterhorn]: https://mapterhorn.com/faq/
 [mapterhorn-attribution]: https://mapterhorn.com/attribution/
 [baskatong-map]: https://www.parcmontagnedudiable.com/wp-content/uploads/2016/12/carte_pedestre.pdf

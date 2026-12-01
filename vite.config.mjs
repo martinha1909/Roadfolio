@@ -1,8 +1,20 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
+import { roadApi } from './server/road-api.mjs';
 
 export default defineConfig(({ isPreview }) => {
-  const config = { base: './' };
+  const config = {
+    base: './',
+    plugins: [roadApi()],
+    server: {
+      fs: {
+        deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx}', '**/.git/**', '**/private/**',
+          '**/exploration-data/**', '**/*.sqlite*',
+          ...(process.env.ROADFOLIO_ATLAS_DB ? [resolve(process.env.ROADFOLIO_ATLAS_DB) + '*'] : [])],
+      },
+    },
+  };
   if (!isPreview) return config;
 
   const { ROADFOLIO_TLS_CERT, ROADFOLIO_TLS_KEY } = process.env;

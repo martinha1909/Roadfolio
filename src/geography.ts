@@ -1,0 +1,67 @@
+export type Coordinates = [longitude: number, latitude: number];
+
+export function isCoordinates(value: unknown): value is Coordinates {
+  return Array.isArray(value) && value.length === 2 && value.every(Number.isFinite)
+    && Math.abs(value[0]) <= 180 && Math.abs(value[1]) <= 90;
+}
+
+const radians = Math.PI / 180;
+
+export function geographicDistance(a: Coordinates, b: Coordinates): number {
+  const lat = (b[1] - a[1]) * radians;
+  const lon = (b[0] - a[0]) * radians;
+  const h = Math.sin(lat / 2) ** 2
+    + Math.cos(a[1] * radians) * Math.cos(b[1] * radians) * Math.sin(lon / 2) ** 2;
+  return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+
+function interpolate(a: Coordinates, b: Coordinates, fraction: number): Coordinates {
+  const longitude = a[0] + (((b[0] - a[0] + 540) % 360) - 180) * fraction;
+  return [((longitude + 540) % 360) - 180, a[1] + (b[1] - a[1]) * fraction];
+}
+
+export function positionLine(line: readonly Coordinates[]) {
+  const offsets = [0];
+  for (let i = 1; i < line.length; i++) offsets.push(offsets[i - 1] + geographicDistance(line[i - 1], line[i]));
+  const length = offsets.at(-1)!;
+
+  function pointAt(fraction: number): Coordinates {
+    if (fraction <= 0) return line[0];
+    if (fraction >= 1) return line.at(-1)!;
+    const target = fraction * length;
+    const i = offsets.findIndex(offset => offset > target);
+    if (i < 1) return line.at(-1)!;
+    return interpolate(line[i - 1], line[i], (target - offsets[i - 1]) / (offsets[i] - offsets[i - 1]));
+  }
+
+  function section(from: number, to: number): Coordinates[] {
+    return [
+      pointAt(from),
+      ...line.filter((_, i) => offsets[i] > from * length && offsets[i] < to * length),
+      pointAt(to),
+    ];
+  }
+
+  function project(point: Coordinates) {
+    const lonScale = Math.cos(point[1] * radians);
+    let best = { fraction: 0, distance: Infinity, segment: 0 };
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1];
+      const b = line[i];
+      const x = (((b[0] - a[0] + 540) % 360) - 180) * lonScale;
+      const y = b[1] - a[1];
+      const dx = (((point[0] - a[0] + 540) % 360) - 180) * lonScale;
+      const dy = point[1] - a[1];
+      if (offsets[i] === offsets[i - 1]) continue;
+      const local = Math.max(0, Math.min(1, (dx * x + dy * y) / (x ** 2 + y ** 2)));
+      const gap = geographicDistance(point, interpolate(a, b, local));
+      if (gap < best.distance) {
+        best = { fraction: (offsets[i - 1] + local * (offsets[i] - offsets[i - 1])) / length,
+          distance: gap, segment: i - 1 };
+      }
+    }
+    return best;
+  }
+
+  return { length, pointAt, section, project };
+}
