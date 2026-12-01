@@ -3,13 +3,12 @@ import './style.css';
 import { initPlaceSearch } from './place-search';
 import { initAtlasRoadLayers } from './atlas-roads';
 import { initRoadFilters } from './road-filters';
+import { initMapControls } from './map-controls';
 
 const mapContainer = document.querySelector<HTMLElement>('#map')!;
 const statusPanel = document.querySelector<HTMLElement>('#map-status')!;
 const statusMessage = document.querySelector<HTMLElement>('#map-message')!;
 const retryButton = document.querySelector<HTMLButtonElement>('#map-retry')!;
-const toolsToggle = document.querySelector<HTMLButtonElement>('#map-tools-toggle')!;
-const toolsPanel = document.querySelector<HTMLElement>('#map-tools-panel')!;
 let mapReady = false;
 
 function showStatus(message: string, retry = false): void {
@@ -25,11 +24,6 @@ function showMapUnavailable(): void {
     showStatus('You’re offline. Connect to the internet to load the map.');
   }
 }
-
-toolsToggle.addEventListener('click', () => {
-  toolsPanel.hidden = !toolsPanel.hidden;
-  toolsToggle.setAttribute('aria-expanded', String(!toolsPanel.hidden));
-});
 
 retryButton.addEventListener('click', () => window.location.reload());
 window.addEventListener('offline', showMapUnavailable);
@@ -68,11 +62,10 @@ if (navigator.onLine) {
     map.once('style.load', () => {
       initPlaceSearch(document.querySelector<HTMLFormElement>('#place-search')!, map);
       const atlas = initAtlasRoadLayers(map);
-      const filters = initRoadFilters(document.querySelector<HTMLDetailsElement>('#road-filters')!, map, atlas);
-      const mapOptions = document.querySelector<HTMLDetailsElement>('#map-options')!;
-      initMapViews(mapOptions, map);
-      mapOptions.open = true;
-      mapOptions.hidden = false;
+      const filters = initRoadFilters(document.querySelector<HTMLElement>('#road-filters')!, map, atlas);
+      const controls = document.querySelector<HTMLElement>('#map-controls')!;
+      initMapViews(controls, map);
+      initMapControls(controls);
       initRoadEditor(map, atlas, filters);
     });
   } catch (error) {

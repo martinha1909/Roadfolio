@@ -1,7 +1,8 @@
-import { Marker, type GeoJSONSource, type Map, type MapMouseEvent } from 'maplibre-gl';
+import { Marker, type ExpressionSpecification, type GeoJSONSource, type Map, type MapMouseEvent } from 'maplibre-gl';
 import type { Feature, Point as GeoPoint, LineString } from 'geojson';
 import { positionLine, positionRoadLines, type Coordinates } from './geography';
 import { maxRoadPoints } from './road';
+import { mapSelection } from './road-style';
 
 export type DrawingMode = 'points' | 'freehand' | 'pan' | 'stretch' | 'view';
 const sourceId = 'roadfolio-road-draft';
@@ -13,17 +14,22 @@ export function initRoadDrawing(
   onMessage: (message: string) => void,
 ) {
   map.addSource(sourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  map.addLayer({
-    id: sourceId, source: sourceId, type: 'line',
-    paint: { 'line-color': ['match', ['get', 'part'], 'stretch', '#f4a842', '#156ddd'],
-      'line-width': ['match', ['get', 'part'], 'stretch', 8, 4] },
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-  });
+  const lineColor: ExpressionSpecification = ['match', ['get', 'part'], 'stretch', '#E69A39', mapSelection.line];
+  for (const [id, outset] of [[`${sourceId}-casing`, 2], [sourceId, 0]] as const) {
+    map.addLayer({
+      id, source: sourceId, type: 'line',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': outset ? mapSelection.casing : lineColor,
+        'line-width': ['match', ['get', 'part'], 'stretch', 8 + outset, 4 + outset],
+      },
+    });
+  }
   map.addLayer({
     id: `${sourceId}-points`, source: sourceId, type: 'circle',
     filter: ['==', ['geometry-type'], 'Point'],
-    paint: { 'circle-color': ['match', ['get', 'part'], 'stretch', '#f4a842', '#156ddd'],
-      'circle-radius': 6, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 },
+    paint: { 'circle-color': lineColor,
+      'circle-radius': 6, 'circle-stroke-color': mapSelection.casing, 'circle-stroke-width': 2 },
   });
 
   const canvas = map.getCanvasContainer();

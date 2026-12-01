@@ -2,6 +2,7 @@ import type { Coordinates } from './geography';
 import type { FitBoundsOptions, GeoJSONSource, Map } from 'maplibre-gl';
 import { searchPinId } from './map-labels';
 import { connectedRoadQuery, fetchOverpass } from './overpass';
+import { mapSelection } from './road-style';
 
 type RoadShape = {
   lines: Coordinates[][];
@@ -58,17 +59,20 @@ export function setRoadHighlight(map: Map, road?: RoadShape, padding: FitBoundsO
     source.setData(feature);
   } else {
     map.addSource(highlightId, { type: 'geojson', data: feature });
-    map.addLayer({
-      id: highlightId,
-      source: highlightId,
-      type: 'line',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: {
-        'line-color': '#156ddd',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3, 16, 7],
-        'line-opacity': 0.9,
-      },
-    }, map.getLayer(searchPinId) ? searchPinId : undefined);
+    const before = map.getLayer(searchPinId) ? searchPinId : undefined;
+    for (const [id, color, outset] of [
+      [`${highlightId}-casing`, mapSelection.casing, 2], [highlightId, mapSelection.line, 0],
+    ] as const) {
+      map.addLayer({
+        id, source: highlightId, type: 'line',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': color,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3 + outset, 16, 6.5 + outset],
+          'line-opacity': 0.96,
+        },
+      }, before);
+    }
   }
 
   map.fitBounds(road.bounds, { padding, maxZoom: 16 });

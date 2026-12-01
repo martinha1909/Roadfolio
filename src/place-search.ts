@@ -122,8 +122,12 @@ function parseKilometre(value: string): number | undefined {
 }
 
 export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
+  const searchToggle = document.querySelector<HTMLButtonElement>('#map-tools-toggle')!;
   const input = form.querySelector<HTMLInputElement>('#place-query')!;
   const clearButton = form.querySelector<HTMLButtonElement>('#place-clear')!;
+  const kilometreToggle = form.querySelector<HTMLButtonElement>('#kilometre-toggle')!;
+  const kilometreOptions = form.querySelector<HTMLElement>('#kilometre-options')!;
+  const kilometreIndicator = kilometreToggle.querySelector<HTMLElement>('.active-dot')!;
   const kilometreMode = form.querySelector<HTMLSelectElement>('#kilometre-mode')!;
   const kilometreFields = form.querySelector<HTMLElement>('#kilometre-fields')!;
   const startField = form.querySelector<HTMLInputElement>('#kilometre-start')!;
@@ -138,9 +142,16 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   let places: Place[] = [];
   let activeIndex = -1;
 
+  function setKilometreOptionsOpen(open: boolean): void {
+    kilometreOptions.hidden = !open;
+    kilometreToggle.setAttribute('aria-expanded', String(open));
+  }
+
   function updateKilometreFields(): void {
     const enabled = kilometreMode.value !== 'off';
     const range = kilometreMode.value === 'range';
+    kilometreIndicator.hidden = !enabled;
+    kilometreToggle.setAttribute('aria-label', enabled ? `Kilometre search, ${range ? 'range' : 'single point'} active` : 'Kilometre search');
     kilometreFields.hidden = !enabled;
     startField.disabled = !enabled;
     startField.placeholder = range ? 'Start km' : 'Kilometre';
@@ -195,6 +206,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     startField.value = place.kilometres ? String(place.kilometres.start) : '';
     endField.value = place.kilometres?.end === undefined ? '' : String(place.kilometres.end);
     updateKilometreFields();
+    setKilometreOptionsOpen(false);
     clearButton.hidden = false;
     if (document.activeElement instanceof HTMLElement && form.contains(document.activeElement)) {
       document.activeElement.blur();
@@ -440,11 +452,17 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
 
   input.addEventListener('focus', showRecentSearches);
   input.addEventListener('click', showRecentSearches);
+  searchToggle.addEventListener('click', () => {
+    form.hidden = !form.hidden;
+    searchToggle.setAttribute('aria-expanded', String(!form.hidden));
+    if (form.hidden) setKilometreOptionsOpen(false);
+  });
   input.addEventListener('compositionstart', dismiss);
   input.addEventListener('compositionend', queueSearch);
   input.addEventListener('input', (event) => {
     if (!(event as InputEvent).isComposing) queueSearch();
   });
+  kilometreToggle.addEventListener('click', () => setKilometreOptionsOpen(kilometreOptions.hidden === true));
   kilometreMode.addEventListener('change', () => {
     updateKilometreFields();
     queueSearch();
@@ -490,8 +508,16 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     }
   });
 
+  form.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || kilometreOptions.hidden) return;
+    event.preventDefault();
+    setKilometreOptionsOpen(false);
+    kilometreToggle.focus();
+  });
   document.addEventListener('pointerdown', (event) => {
-    if (!event.composedPath().includes(form) && (!request || document.activeElement === input)) dismiss();
+    if (event.composedPath().includes(form)) return;
+    setKilometreOptionsOpen(false);
+    if (!request || document.activeElement === input) dismiss();
   });
 
   window.addEventListener('offline', () => {
@@ -507,4 +533,6 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
 
   updateKilometreFields();
   form.hidden = false;
+  searchToggle.setAttribute('aria-expanded', 'true');
+  searchToggle.disabled = false;
 }

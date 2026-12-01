@@ -19,7 +19,8 @@ export function initRoadEditor(
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const panel = get('road-editor');
   const controls = get<HTMLFieldSetElement>('road-editor-controls');
-  const mapOptions = get('map-options');
+  const mapControls = get('map-controls');
+  const addRoad = get<HTMLButtonElement>('add-road');
   const close = get<HTMLButtonElement>('road-close');
   const done = get<HTMLButtonElement>('road-finish-shape');
   const form = get<HTMLFormElement>('road-details');
@@ -47,6 +48,7 @@ export function initRoadEditor(
   let stretchIndex = -1;
   let start: number | undefined;
   let choosingFor: RoadStretch | undefined;
+  let returnFocus: HTMLElement | undefined;
   const reviewedLines = new Map<RoadStretch, Coordinates[]>();
   const undo: Coordinates[][] = [];
   const drawing = initRoadDrawing(map, updateLine, index => {
@@ -108,8 +110,11 @@ export function initRoadEditor(
   function refresh() {
     const shape = mode === 'points' || mode === 'freehand' || mode === 'pan';
     const detailsVisible = mode === 'view' && !!draft;
+    const wasHidden = panel.hidden;
+    const focused = document.activeElement;
     panel.hidden = !draft && mode !== 'pick';
-    mapOptions.hidden = !panel.hidden;
+    mapControls.hidden = !panel.hidden;
+    panel.dataset.mode = shape ? 'drawing' : mode;
     if (!panel.hidden) {
       get('road-editor-title').textContent = mode === 'pick' ? 'Choose a road'
         : draft?.kind === 'mapped' ? 'Edit road' : draft?.version ? 'Edit added road' : 'Add road';
@@ -140,6 +145,15 @@ export function initRoadEditor(
     showChoices();
     if (detailsVisible) showDetails();
     redraw();
+
+    if (wasHidden && !panel.hidden) {
+      returnFocus = focused === addRoad ? addRoad : map.getCanvas();
+      panel.focus({ preventScroll: true });
+    } else if (!wasHidden && panel.hidden) {
+      returnFocus?.focus({ preventScroll: true });
+    } else if (!panel.hidden && focused && panel.contains(focused) && focused.closest('[hidden]')) {
+      panel.focus({ preventScroll: true });
+    }
   }
 
   function showDetails() {
@@ -285,7 +299,7 @@ export function initRoadEditor(
     finish();
   }
 
-  get('add-road').addEventListener('click', () => {
+  addRoad.addEventListener('click', () => {
     if (!busy && confirmDiscardChanges()) {
       openRoad({ id: newRoadId(), kind: 'added', version: 0, line: [], details: {}, stretches: [] });
     }
@@ -294,6 +308,11 @@ export function initRoadEditor(
     if (busy) return;
     if (mode === 'pick') dismissPicker();
     else if (confirmDiscardChanges()) finish();
+  });
+  panel.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    event.preventDefault();
+    close.click();
   });
   get('road-retry').addEventListener('click', () => void load());
   for (const value of ['points', 'freehand', 'pan'] as const) {
@@ -452,6 +471,5 @@ export function initRoadEditor(
     });
   });
 
-  get('road-tools').hidden = false;
   void load();
 }

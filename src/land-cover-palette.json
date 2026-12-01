@@ -1,12 +1,12 @@
 {
-  "background": "#F2F3EB",
-  "forest": "#C5E3C1",
-  "farmland": "#EAE6CD",
-  "developed": "#E5E2DE",
-  "water": "#A2CFE3",
-  "shrubland": "#DBE4CC",
-  "grass": "#E4E9D8",
-  "wetland": "#D2E1D6",
-  "snow": "#E8EEF2",
-  "moss": "#E3E3CF"
+  "background": "#F5F3EB",
+  "forest": "#B5CFB6",
+  "farmland": "#EADDBB",
+  "developed": "#E0DCD8",
+  "water": "#8CB6CB",
+  "shrubland": "#D6DFC9",
+  "grass": "#E1E7D5",
+  "wetland": "#D0DED8",
+  "snow": "#E9EEF2",
+  "moss": "#E2E2CB"
 }

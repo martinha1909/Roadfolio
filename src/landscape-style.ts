@@ -6,6 +6,7 @@ export const landCoverColors = {
   Forest: palette.forest,
   Farmland: palette.farmland,
   Developed: palette.developed,
+  Water: palette.water,
 } as const;
 
 export const landBackground = palette.background;
@@ -38,6 +39,13 @@ export function styleLandscape(map: Map): void {
       map.setPaintProperty(layer.id, 'fill-color', water);
     } else if (layer.type === 'line' && layer['source-layer'] === 'waterway') {
       map.setPaintProperty(layer.id, 'line-color', water);
+    } else if (layer.type === 'line' && layer['source-layer'] === 'boundary') {
+      const provincial = layer.id === 'boundary_3';
+      map.setPaintProperty(layer.id, 'line-color', '#70808A');
+      map.setPaintProperty(layer.id, 'line-opacity', ['interpolate', ['linear'], ['zoom'],
+        4, provincial ? 0.22 : 0.54, 9, provincial ? 0.41 : 0.66, 15, provincial ? 0.36 : 0.55]);
+      map.setPaintProperty(layer.id, 'line-width', ['interpolate', ['linear'], ['zoom'],
+        4, provincial ? 0.6 : 0.8, 9, provincial ? 0.95 : 1.35, 15, provincial ? 1.25 : 1.8]);
     }
   }
   if (map.getLayer('natural_earth')?.type === 'raster') {
@@ -57,13 +65,13 @@ export function styleLandscape(map: Map): void {
     map.setPaintProperty(id, 'fill-antialias', true);
   }
   if (map.getLayer('park')?.type === 'fill') {
-    map.setPaintProperty('park', 'fill-color', '#AFCAA8');
-    map.setPaintProperty('park', 'fill-outline-color', '#AFCAA8');
-    map.setPaintProperty('park', 'fill-opacity', 0.19);
+    map.setPaintProperty('park', 'fill-color', '#A9C3A8');
+    map.setPaintProperty('park', 'fill-outline-color', '#A9C3A8');
+    map.setPaintProperty('park', 'fill-opacity', 0.16);
   }
 
   if (map.getLayer('park_outline')?.type === 'line') {
-    map.setPaintProperty('park_outline', 'line-color', '#849485');
+    map.setPaintProperty('park_outline', 'line-color', '#728876');
     map.setPaintProperty('park_outline', 'line-opacity',
       ['interpolate', ['linear'], ['zoom'], 6, 0.12, 12, 0.32]);
   }

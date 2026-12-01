@@ -150,12 +150,15 @@ Roadfolio leaves MapLibre's attribution control enabled to display the
 provider's credit for OpenMapTiles and OpenStreetMap. The underlying
 OpenStreetMap data is licensed under the [Open Database License][osm-license].
 
-**Map controls** collapses the road legend and Terrain controls together.
-The road legend groups surface colours and restriction markings. It opens on
-each page load. Burgundy dashes mark no public access, a solid red line marks
-closures, and short purple dashes mark a specialized vehicle requirement.
+The floating toolbar keeps **Terrain**, **Layers**, and **Add road** within
+reach. **Layers** opens the road legend, filters, and land-cover controls.
+Tap the Roadfolio mark to hide or show the search bar.
+Its badge counts active road filters when the panel is closed. Burgundy dashes
+mark no public access, a solid red line marks closures, and short purple
+dashes mark a specialized vehicle requirement.
 Each checkbox filters the corresponding roads. Roadfolio uses tile access
-tags and saved atlas corrections for these markings.
+tags and saved atlas corrections for these markings. Wider lines distinguish
+major highways, and selected roads use a cobalt line with a light outline.
 
 Highway shields use route numbers and network tags from the tiles. Roadfolio
 uses Liberty's US Highway sprites and bundles artwork from
@@ -249,7 +252,7 @@ Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
 
 ## Kilometre-marker search
 
-Enter a road name and set **Kilometres** to **At** for a single point or
+Enter a road name, open **Km**, and select **At** for a single point or
 **Range** for start and end points. For example, search for `Chemin du Baskatong`
 with a range from 10 to 13.5. Select the matching road to pin the point or
 highlight the requested stretch. Set the filter to **Off** for regular search.

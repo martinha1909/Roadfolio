@@ -19,7 +19,7 @@ const roadLineOpacity = roadOpacity(basemapRoadClass);
 const roadLine = /^(road|bridge|tunnel)_(motorway(_link)?|service_track|link|street|minor|secondary_tertiary|trunk_primary)(_casing)?$/;
 
 export function initRoadFilters(
-  control: HTMLDetailsElement,
+  control: HTMLElement,
   map: MapLibreMap,
   atlas: ReturnType<typeof initAtlasRoadLayers>,
 ) {
@@ -140,9 +140,6 @@ export function initRoadFilters(
       // The surface filters remain usable when browser storage is unavailable.
     }
   });
-  control.open = true;
-  control.hidden = false;
-
   return {
     replaceMappedWays(wayIds: number[]) {
       replaced = wayIds.map(id => id * 10 + 2);

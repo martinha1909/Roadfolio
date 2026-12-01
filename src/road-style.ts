@@ -2,18 +2,20 @@ import type { ExpressionSpecification, LineLayerSpecification } from 'maplibre-g
 import { roadClassByHighway, type RoadClass } from './road';
 
 export const roadColors = {
-  paved: { line: '#708398', casing: '#F1F2E9' },
-  unpaved: { line: '#A88758', casing: '#7D6445' },
-  unknown: { line: '#9A9FA3', casing: '#68777B' },
+  paved: { line: '#637889', casing: '#F6F4EB' },
+  unpaved: { line: '#A27649', casing: '#EDDBBD' },
+  unknown: { line: '#87858A', casing: '#EEEAE3' },
 } as const;
+
+export const mapSelection = { line: '#2457BB', casing: '#FCFBF5', text: '#19396C' } as const;
 
 const zoomStops = [5, 8, 10, 13, 16, 20] as const;
 type RoadWidths = readonly [number, number, number, number, number, number];
 const roadClasses = {
-  motorway:  { minZoom: 5,  opacity: 1.0, line: [0.8, 1.9, 2.4, 4.1, 7.5, 18], casing: [0.4, 0.8, 1.0, 1.5, 2.0, 3.0] },
-  major:     { minZoom: 6,  opacity: 1.0, line: [0.6, 1.4, 1.75, 3.1, 6, 16],  casing: [0.4, 0.7, 0.8, 1.1, 1.6, 2.5] },
-  secondary: { minZoom: 10, opacity: 0.95, line: [0, 0, 0.85, 1.8, 4.2, 12],   casing: [0, 0, 0.45, 0.55, 0.9, 1.7] },
-  local:     { minZoom: 13, opacity: 0.89, line: [0, 0, 0, 0.9, 2.8, 10],      casing: [0, 0, 0, 0.35, 0.55, 1.1] },
+  motorway:  { minZoom: 5,  opacity: 1.0, line: [0.8, 2.0, 2.55, 4.3, 7.7, 18], casing: [0.4, 0.9, 1.15, 1.6, 2.1, 3.0] },
+  major:     { minZoom: 6,  opacity: 1.0, line: [0.6, 1.4, 1.8, 3.1, 6, 16],    casing: [0.4, 0.7, 0.85, 1.15, 1.6, 2.5] },
+  secondary: { minZoom: 10, opacity: 0.95, line: [0, 0, 0.85, 1.7, 3.9, 12],     casing: [0, 0, 0.45, 0.55, 0.9, 1.7] },
+  local:     { minZoom: 13, opacity: 0.89, line: [0, 0, 0, 0.9, 2.55, 10],       casing: [0, 0, 0, 0.35, 0.55, 1.1] },
   link:      { minZoom: 13, opacity: 0.94, line: [0, 0, 0, 1.15, 3.3, 10],     casing: [0, 0, 0, 0.4, 0.75, 1.4] },
   service:   { minZoom: 14, opacity: 0.93, line: [0, 0, 0, 0.7, 1.9, 8],       casing: [0, 0, 0, 0.35, 0.55, 1.2] },
 } as const satisfies Record<RoadClass, { minZoom: number; opacity: number; line: RoadWidths; casing: RoadWidths }>;
