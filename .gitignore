@@ -12,3 +12,5 @@ dist/
 *.pfx
 private/
 exploration-data/
+public/land-cover/
+public/.worldcover-*/

@@ -1,6 +1,6 @@
 import { addProtocol, type Map } from 'maplibre-gl';
 import contour from 'maplibre-contour';
-import { landBackground, landCoverColors, terrainLandCoverLayers } from './landscape-style';
+import { landBackground, landCoverColors } from './landscape-style';
 
 const viewStorageKey = 'roadfolio:map-view';
 const elevationId = 'roadfolio-elevation';
@@ -44,9 +44,12 @@ function addTerrain(map: Map): void {
     type: 'hillshade',
     source: elevationId,
     paint: {
-      'hillshade-exaggeration': 0.22,
-      'hillshade-shadow-color': '#40463F',
-      'hillshade-highlight-color': '#FFFCF4',
+      'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 3, 0.08, 7, 0.32, 10, 0.34, 15, 0.18],
+      'hillshade-shadow-color': '#4F6259',
+      'hillshade-highlight-color': '#F8F6E9',
+      'hillshade-accent-color': '#7E897A',
+      'hillshade-illumination-anchor': 'map',
+      'hillshade-illumination-direction': 315,
     },
   }, before);
   map.addLayer({
@@ -56,8 +59,8 @@ function addTerrain(map: Map): void {
     'source-layer': 'contours',
     minzoom: contourMinZoom,
     paint: {
-      'line-color': '#776B60',
-      'line-opacity': ['match', ['get', 'level'], 1, 0.52, 0.28],
+      'line-color': '#807467',
+      'line-opacity': ['match', ['get', 'level'], 1, 0.44, 0.24],
       'line-width': ['match', ['get', 'level'], 1, 0.85, 0.45],
     },
   }, before);
@@ -88,6 +91,7 @@ export function initMapViews(controls: HTMLElement, map: Map): void {
   const options = controls.querySelector<HTMLElement>('#terrain-options')!;
   const legend = controls.querySelector<HTMLUListElement>('#terrain-legend')!;
   const contours = controls.querySelector<HTMLInputElement>('#terrain-contours')!;
+  const contourControl = contours.closest('label')!;
   const hasLandCover = map.getSource('openmaptiles')?.type === 'vector';
   if (hasLandCover) {
     for (const [label, color] of Object.entries(landCoverColors)) {
@@ -109,13 +113,12 @@ export function initMapViews(controls: HTMLElement, map: Map): void {
 
   function setTerrainVisible(visible: boolean): void {
     if (visible && !map.getLayer(hillshadeId)) addTerrain(map);
-    for (const id of [hillshadeId, ...terrainLandCoverLayers]) {
-      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
-    }
+    if (map.getLayer(hillshadeId)) map.setLayoutProperty(hillshadeId, 'visibility', visible ? 'visible' : 'none');
     enabled = visible;
     updateContours();
     terrainButton.setAttribute('aria-pressed', String(enabled));
-    options.hidden = !enabled;
+    options.hidden = !hasLandCover && !enabled;
+    contourControl.hidden = !enabled;
   }
 
   contours.addEventListener('change', updateContours);

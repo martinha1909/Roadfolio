@@ -163,8 +163,9 @@ uses Liberty's US Highway sprites and bundles artwork from
 supported Canadian, US Interstate, and US state systems. Other numbered routes use a neutral
 shield.
 
-The **Terrain** toggle adds hill shading and shows mapped farmland and
-additional developed areas. Land cover comes from the OpenFreeMap tiles.
+Land-cover colours appear in both views. The **Terrain** toggle adds hill
+shading, with stronger relief at regional scales and gentler shading at
+street scale.
 **Contours** adds elevation lines and labels in meters and starts off on
 each page load. Roadfolio fetches elevation
 tiles from [Mapterhorn] and generates contours in a browser worker using
@@ -172,6 +173,49 @@ tiles from [Mapterhorn] and generates contours in a browser worker using
 the original data licenses. The map links to the [elevation source credits][mapterhorn-attribution].
 Coverage and detail vary by location and zoom. Roadfolio remembers whether
 Terrain is enabled.
+
+### Regional WorldCover land cover
+
+Roadfolio can supplement OpenFreeMap polygons with [ESA WorldCover 2021].
+The initial region covers Québec and surrounding driving areas, including
+eastern Ontario, New England, and New Brunswick. Its bounds are 85°W to 55°W
+and 41°N to 63°N. WorldCover is a dated satellite-derived classification.
+No-data and water pixels are transparent, so the basemap supplies shorelines.
+
+Generate the tiles once before starting the development server or building
+a preview. The generator uses Python 3 with venv and pip support and reads
+only the source raster tiles and overviews it needs from ESA's public bucket.
+
+```sh
+python3 -m venv private/worldcover-venv
+private/worldcover-venv/bin/pip install rasterio==1.4.4 numpy==2.3.5 Pillow==12.0.0
+private/worldcover-venv/bin/python scripts/build-worldcover.py
+```
+
+Use `--bounds WEST SOUTH EAST NORTH` to expand or move the coverage and
+`--minzoom` or `--maxzoom` to tune detail and storage. The script publishes
+a versioned XYZ tile tree and its manifest under `public/land-cover/`,
+outside Git. Vite serves the files directly and copies them to `dist/`
+for preview. The production build excludes these tiles from the app shell
+cache. A future regional download can enumerate the same versioned
+tile URLs and store the selected area explicitly.
+
+On the development VM, the zoom 4–9 build produced 3,110 tiles at 512 pixels
+per tile in 63 seconds. The 67 MiB of PNG data occupies 76 MiB on disk before
+the preview copy. The manifest points to the active version, and generation
+records per-zoom counts and byte sizes in its `build-stats.json`. Larger
+regions can use a lower maximum zoom to keep the build's memory use bounded.
+
+In a 1198 × 753 Firefox viewport on the VM, two new regional views loaded
+six WorldCover tiles each, transferring 284–317 KiB of PNG data. A repeated
+pan and zoom with Terrain enabled took a median of about 40 ms per frame with
+WorldCover visible and 34 ms with it hidden. These are local measurements
+from the same style and camera movement.
+
+The map links to the WorldCover credits when using this layer. WorldCover
+is licensed under CC BY 4.0. © ESA WorldCover project 2021 / Contains modified
+Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
+[ESA data and attribution]
 
 ## Kilometre-marker search
 
@@ -193,6 +237,8 @@ or its numbering is ambiguous, Roadfolio reports that it cannot resolve it.
 [shield-art]: https://github.com/osm-americana/openstreetmap-americana/tree/30f4ac9cbec1a36b2135ee31aa1fb3357e7131e4/icons
 [shield-license]: https://github.com/osm-americana/openstreetmap-americana/blob/30f4ac9cbec1a36b2135ee31aa1fb3357e7131e4/LICENSE
 [Mapterhorn]: https://mapterhorn.com/faq/
+[ESA WorldCover 2021]: https://doi.org/10.5281/zenodo.7254221
+[ESA data and attribution]: https://esa-worldcover.org/en/data-access#license
 [mapterhorn-attribution]: https://mapterhorn.com/attribution/
 [baskatong-map]: https://www.parcmontagnedudiable.com/wp-content/uploads/2016/12/carte_pedestre.pdf
 [baskatong-directions]: https://www.parcmontagnedudiable.com/en/getting-there/

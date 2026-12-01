@@ -10,7 +10,7 @@ const files = await readdir(outputDir, { recursive: true, withFileTypes: true })
 const paths = files
   .filter((file) => file.isFile())
   .map((file) => relative(outputDir, join(file.parentPath, file.name)))
-  .filter((path) => path !== workerFile)
+  .filter((path) => path !== workerFile && path.split(/[\\/]/)[0] !== 'land-cover')
   .sort();
 
 const assets = paths.map((path) => path.split(/[\\/]/).map(encodeURIComponent).join('/'));

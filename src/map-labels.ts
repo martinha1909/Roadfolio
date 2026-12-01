@@ -7,28 +7,29 @@ export const searchPinId = 'roadfolio-search-pin';
 const labelFont = ['Noto Sans Regular'];
 
 const placeLabelSizes: Record<string, ExpressionSpecification> = {
-  label_other: ['interpolate', ['linear'], ['zoom'], 8, 11, 12, 14],
-  label_village: ['interpolate', ['linear'], ['zoom'], 9, 13, 12, 15],
-  label_town: ['interpolate', ['linear'], ['zoom'], 6, 12, 11, 16],
-  label_city: ['interpolate', ['linear'], ['zoom'], 4, 12, 7, 14, 11, 19],
-  label_city_capital: ['interpolate', ['linear'], ['zoom'], 4, 13, 7, 15, 11, 21],
+  label_other: ['interpolate', ['linear'], ['zoom'], 9, 10, 13, 12],
+  label_village: ['interpolate', ['linear'], ['zoom'], 9, 11, 13, 13],
+  label_town: ['interpolate', ['linear'], ['zoom'], 6, 11, 12, 15],
+  label_city: ['interpolate', ['linear'], ['zoom'], 4, 12, 7, 15, 12, 19],
+  label_city_capital: ['interpolate', ['linear'], ['zoom'], 4, 13, 7, 16, 12, 20],
 };
 
 export const roadLabelPaint = {
-  'text-color': '#34435B',
+  'text-color': '#455D70',
   'text-halo-color': landBackground,
-  'text-halo-width': 1.1,
-  'text-halo-blur': 0.25,
+  'text-halo-width': 0.95,
+  'text-halo-blur': 0.35,
 };
 
 export function styleBasemapLabels(map: Map): void {
-  const waterLabelPaint = { ...roadLabelPaint, 'text-color': '#35596D' };
+  const waterLabelPaint = { ...roadLabelPaint, 'text-color': '#3E647B' };
   for (const layer of map.getStyle().layers) {
     if (layer.type !== 'symbol') continue;
     const source = layer['source-layer'];
     const paint = layer.id.startsWith('highway-name-') ? roadLabelPaint
       : source === 'water_name' || source === 'waterway' ? waterLabelPaint : undefined;
     if (paint) {
+      if (paint === waterLabelPaint) map.setLayoutProperty(layer.id, 'text-letter-spacing', 0.06);
       for (const property of Object.keys(paint) as (keyof typeof paint)[]) {
         map.setPaintProperty(layer.id, property, paint[property]);
       }
@@ -38,11 +39,14 @@ export function styleBasemapLabels(map: Map): void {
     const layer = map.getLayer(id);
     if (layer?.type !== 'symbol' || layer.sourceLayer !== 'place') continue;
     map.setLayoutProperty(id, 'text-size', size);
-    map.setLayoutProperty(id, 'text-font', ['Noto Sans Bold']);
-    map.setPaintProperty(id, 'text-color', '#292D31');
+    map.setLayoutProperty(id, 'text-font', labelFont);
+    map.setLayoutProperty(id, 'text-transform', 'none');
+    map.setLayoutProperty(id, 'text-letter-spacing', 0.015);
+    map.setLayoutProperty(id, 'text-padding', id.startsWith('label_city') ? 4 : 3);
+    map.setPaintProperty(id, 'text-color', '#344743');
     map.setPaintProperty(id, 'text-halo-color', landBackground);
-    map.setPaintProperty(id, 'text-halo-width', 1.2);
-    map.setPaintProperty(id, 'text-halo-blur', 0.25);
+    map.setPaintProperty(id, 'text-halo-width', 1);
+    map.setPaintProperty(id, 'text-halo-blur', 0.35);
   }
 }
 
@@ -62,14 +66,16 @@ export function addNaturalAreaLabels(map: Map): void {
     layout: {
       'text-field': ['get', 'name'],
       'text-font': labelFont,
-      'text-size': ['interpolate', ['linear'], ['zoom'], 8, 11, 14, 14],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 8, 10, 14, 13],
+      'text-padding': 4,
       'text-max-width': 14,
       'symbol-sort-key': ['coalesce', ['get', 'rank'], 100],
     },
     paint: {
-      'text-color': '#316050',
-      'text-halo-color': '#f7faf5',
-      'text-halo-width': 1.3,
+      'text-color': '#476952',
+      'text-halo-color': landBackground,
+      'text-halo-width': 1,
+      'text-halo-blur': 0.4,
     },
   }, firstPlaceLabel?.id);
 }

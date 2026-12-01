@@ -3,12 +3,17 @@ import type { ExpressionSpecification, Map as MapLibreMap } from 'maplibre-gl';
 import type { initAtlasRoadLayers } from './atlas-roads';
 import { positionLine, type Coordinates } from './geography';
 import { roadClassForHighway } from './road';
-import { roadColor, roadColors as colors, roadMarkingPaint, roadMarkings, roadSurface } from './road-style';
+import {
+  basemapRoadClass, roadClassVisibility, roadColor, roadColors as colors,
+  roadMarkingPaint, roadMarkings, roadOpacity, roadSurface, roadWidth,
+} from './road-style';
 
 const hiddenSurfacesKey = 'roadfolio:hidden-road-surfaces';
 const hideRestrictedRoadsKey = 'roadfolio:hide-restricted-roads';
 const hiddenMarkingsKey = 'roadfolio:hidden-road-markings';
 const noPublicAccess: ExpressionSpecification = ['match', ['get', 'access'], ['no', 'private'], true, false];
+const visibleRoadClass = roadClassVisibility(basemapRoadClass);
+const roadLineOpacity = roadOpacity(basemapRoadClass);
 
 // Liberty splits roads into separate line layers for fills, casings, bridges and tunnels.
 const roadLine = /^(road|bridge|tunnel)_(motorway(_link)?|service_track|link|street|minor|secondary_tertiary|trunk_primary)(_casing)?$/;
@@ -35,9 +40,13 @@ export function initRoadFilters(
     if (layer.type !== 'line') continue;
     const part = layer.id.endsWith('_casing') ? 'casing' : 'line';
     map.setPaintProperty(layer.id, 'line-color', roadColor(part));
+    map.setPaintProperty(layer.id, 'line-width', roadWidth(part, basemapRoadClass));
+    map.setPaintProperty(layer.id, 'line-opacity', roadLineOpacity);
+    map.setLayoutProperty(layer.id, 'line-cap', 'round');
+    map.setLayoutProperty(layer.id, 'line-join', 'round');
     if (part === 'casing') continue;
 
-    // Match the base layer's zoom, width, and stacking order, so only drawn roads receive dashes.
+    // Keep access markings with their road layer's zoom range and stacking order.
     const id = `roadfolio-restricted-${layer.id}`;
     const next = styleLayers[styleLayers.indexOf(layer) + 1]?.id;
     map.addLayer({
@@ -45,7 +54,7 @@ export function initRoadFilters(
       id,
       filter: ['all', (layer.filter ?? true) as ExpressionSpecification | boolean, noPublicAccess],
       layout: { ...layer.layout, 'line-cap': 'butt' },
-      paint: roadMarkingPaint('no-public-access'),
+      paint: { ...roadMarkingPaint('no-public-access'), 'line-opacity': roadLineOpacity },
     }, next);
     markings.set(layer.id, id);
   }
@@ -79,7 +88,7 @@ export function initRoadFilters(
     const visibleOriginal: ExpressionSpecification | boolean = replaced.length === 0
       ? true : ['step', ['zoom'], true, 14, ['!', ['in', ['id'], ['literal', replaced]]]];
     for (const layer of nameLayers) {
-      map.setFilter(layer.id, replaced.length === 0 ? layer.filter : ['all', (layer.filter ?? true) as ExpressionSpecification | boolean, visibleOriginal]);
+      map.setFilter(layer.id, ['all', (layer.filter ?? true) as ExpressionSpecification | boolean, visibleRoadClass, visibleOriginal]);
     }
     const visibleSurface: ExpressionSpecification | boolean = allSurfaces
       ? true : ['in', roadSurface, ['literal', visible]];
@@ -93,14 +102,13 @@ export function initRoadFilters(
         : roadVisibility;
       // Liberty uses expression filters, which can be combined with the surface check.
       const baseFilter = (layer.filter ?? true) as ExpressionSpecification | boolean;
-      map.setFilter(layer.id, allSurfaces && restrictedRoads.checked && replaced.length === 0
-        ? layer.filter : ['all', baseFilter, filter, visibleOriginal]);
+      map.setFilter(layer.id, ['all', baseFilter, visibleRoadClass, filter, visibleOriginal]);
 
       const marking = markings.get(layer.id);
       if (marking) {
         map.setLayoutProperty(marking, 'visibility', restrictedRoads.checked ? 'visible' : 'none');
         if (restrictedRoads.checked) {
-          map.setFilter(marking, ['all', baseFilter, noPublicAccess, visibleSurface, visibleOriginal]);
+          map.setFilter(marking, ['all', baseFilter, visibleRoadClass, noPublicAccess, visibleSurface, visibleOriginal]);
         }
       }
     }

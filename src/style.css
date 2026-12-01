@@ -327,7 +327,7 @@ main {
   content: '';
 }
 
-.terrain-contours {
+.terrain-contours:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -451,6 +451,12 @@ main {
 .maplibregl-ctrl-bottom-right {
   right: env(safe-area-inset-right);
   bottom: env(safe-area-inset-bottom);
+}
+
+@media (max-width: 48rem) {
+  .map-options {
+    bottom: calc(3.5rem + env(safe-area-inset-bottom));
+  }
 }
 
 @media (pointer: coarse) {

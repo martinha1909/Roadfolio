@@ -5,35 +5,16 @@ import {
 } from './road';
 
 import { roadLabelPaint } from './map-labels';
-import { roadColor, roadMarkingPaint, roadMarkings } from './road-style';
-
-const local = [1.2, 1.8, 2.5, 5, 14];
-const widths = {
-  motorway: [2.1, 3.1, 5, 7.5, 19],
-  major: [1.8, 2.7, 4.4, 6.7, 18],
-  secondary: [1.4, 2.3, 3.6, 5.5, 13],
-  local,
-  link: [1, 1.5, 2.5, 4.4, 11.5],
-  service: [0.8, 1.2, 1.7, 2.5, 7.5],
-} as const;
-
-function roadWidth(casing: number): ExpressionSpecification {
-  const stops = [8, 12, 14, 16, 20];
-  const width: ExpressionSpecification = ['interpolate', ['linear'], ['zoom']];
-  for (const [index, zoom] of stops.entries()) {
-    const at = (tier: RoadClass) => widths[tier][index] + casing;
-    width.push(zoom, ['match', ['get', 'roadClass'],
-      'motorway', at('motorway'), 'major', at('major'), 'secondary', at('secondary'),
-      'link', at('link'), 'service', at('service'), at('local')]);
-  }
-  return width;
-}
+import { roadClassVisibility, roadColor, roadMarkingPaint, roadMarkings, roadOpacity, roadWidth } from './road-style';
 
 const sourceId = 'roadfolio-atlas-roads';
 const casingId = 'roadfolio-atlas-road-casing';
 const lineId = 'roadfolio-atlas-road-line';
 const labelId = 'roadfolio-atlas-road-label';
 const markings = Object.keys(roadMarkings) as (keyof typeof roadMarkings)[];
+const atlasRoadClass: ExpressionSpecification = ['get', 'roadClass'];
+const visibleRoadClass = roadClassVisibility(atlasRoadClass);
+const roadLineOpacity = roadOpacity(atlasRoadClass);
 
 export function initAtlasRoadLayers(map: Map) {
   map.addSource(sourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -41,23 +22,26 @@ export function initAtlasRoadLayers(map: Map) {
   const lineLayout = { 'line-cap': 'round', 'line-join': 'round' } as const;
   for (const [id, part] of [[casingId, 'casing'], [lineId, 'line']] as const) {
     map.addLayer({
-      id, type: 'line', source: sourceId, minzoom: 8, layout: lineLayout,
+      id, type: 'line', source: sourceId, layout: lineLayout,
+      filter: visibleRoadClass,
       paint: {
         'line-color': roadColor(part),
-        'line-width': roadWidth(part === 'casing' ? 1.4 : 0),
+        'line-width': roadWidth(part, atlasRoadClass),
+        'line-opacity': roadLineOpacity,
       },
     }, before);
   }
   for (const key of markings) {
     map.addLayer({
-      id: `${sourceId}-${key}`, type: 'line', source: sourceId, minzoom: 8,
+      id: `${sourceId}-${key}`, type: 'line', source: sourceId,
       layout: { ...lineLayout, 'line-cap': 'butt' },
-      paint: roadMarkingPaint(key),
-      filter: ['==', ['get', key], true],
+      paint: { ...roadMarkingPaint(key), 'line-opacity': roadLineOpacity },
+      filter: ['all', visibleRoadClass, ['==', ['get', key], true]],
     }, before);
   }
   map.addLayer({
     id: labelId, type: 'symbol', source: sourceId, minzoom: 13,
+    filter: visibleRoadClass,
     layout: {
       'symbol-placement': 'line',
       'text-field': ['get', 'name'],
@@ -122,7 +106,7 @@ export function initAtlasRoadLayers(map: Map) {
   }
 
   function filter(surfaces: Surface[], hidden: (keyof typeof roadMarkings)[]) {
-    const filter: ExpressionSpecification = ['all', ['in', ['get', 'surface'], ['literal', surfaces]],
+    const filter: ExpressionSpecification = ['all', visibleRoadClass, ['in', ['get', 'surface'], ['literal', surfaces]],
       ...hidden.map(key => ['!=', ['get', key], true] as ExpressionSpecification)];
     for (const id of [casingId, lineId, labelId]) map.setFilter(id, filter);
     for (const key of markings) map.setFilter(`${sourceId}-${key}`, ['all', filter, ['==', ['get', key], true]]);

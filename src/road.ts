@@ -31,13 +31,14 @@ type RoadRecord = RoadEdits & { id: string; version: number; line: Coordinates[]
 export type AddedRoad = RoadRecord & { kind: 'added' };
 export type RoadClass = 'motorway' | 'major' | 'secondary' | 'local' | 'link' | 'service';
 
+export const roadClassByHighway = {
+  motorway: 'motorway', trunk: 'major', primary: 'major', secondary: 'secondary', tertiary: 'secondary',
+  link: 'link', service: 'service', track: 'service',
+} as const satisfies Record<string, RoadClass>;
+
 export function roadClassForHighway(highway: string, ramp = false): RoadClass {
   if (ramp || highway.endsWith('_link')) return 'link';
-  if (highway === 'motorway') return 'motorway';
-  if (highway === 'trunk' || highway === 'primary') return 'major';
-  if (highway === 'secondary' || highway === 'tertiary') return 'secondary';
-  if (highway === 'service' || highway === 'track') return 'service';
-  return 'local';
+  return Object.hasOwn(roadClassByHighway, highway) ? roadClassByHighway[highway as keyof typeof roadClassByHighway] : 'local';
 }
 
 export type MappedRoad = RoadRecord & {

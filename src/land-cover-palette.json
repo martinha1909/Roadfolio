@@ -1,0 +1,12 @@
+{
+  "background": "#F2F3EB",
+  "forest": "#C5E3C1",
+  "farmland": "#EAE6CD",
+  "developed": "#E5E2DE",
+  "water": "#A2CFE3",
+  "shrubland": "#DBE4CC",
+  "grass": "#E4E9D8",
+  "wetland": "#D2E1D6",
+  "snow": "#E8EEF2",
+  "moss": "#E3E3CF"
+}

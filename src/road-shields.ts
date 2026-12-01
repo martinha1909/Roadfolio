@@ -1,9 +1,11 @@
 import type { ExpressionSpecification, Map } from 'maplibre-gl';
 import artwork from './assets/road-shields.json';
+import { basemapRoadClass, roadClassVisibility } from './road-style';
 
 const prefix = 'roadfolio-shield-';
 const shieldLayers = ['highway-shield-non-us', 'highway-shield-us-interstate', 'road_shield_us'];
 const networkFields = ['network', ...Array.from({ length: 6 }, (_, index) => `route_${index + 1}_network`)];
+const visibleRoadClass: ExpressionSpecification = ['any', ['!', ['has', 'class']], roadClassVisibility(basemapRoadClass)];
 
 function hasNetwork(...values: string[]): ExpressionSpecification {
   return ['any', ...networkFields.map((field): ExpressionSpecification => [
@@ -71,7 +73,7 @@ export async function styleRoadShields(map: Map): Promise<void> {
       : id === 'road_shield_us'
         ? ['match', network, ['us-highway', 'us-state'], true, false]
         : ['match', network, ['us-interstate', 'us-highway', 'us-state'], false, true];
-    map.setFilter(id, ['all', ['has', 'ref'], ['>', refLength, 0], ['<=', refLength, 6], system,
+    map.setFilter(id, ['all', ['has', 'ref'], ['>', refLength, 0], ['<=', refLength, 6], system, visibleRoadClass,
       ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false]]);
     map.setLayoutProperty(id, 'icon-image', shieldImage);
     map.setLayoutProperty(id, 'text-field', ref);
