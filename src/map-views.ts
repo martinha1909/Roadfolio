@@ -1,13 +1,36 @@
 import { addProtocol, type Map } from 'maplibre-gl';
 import contour from 'maplibre-contour';
 import { landBackground, landCoverColors } from './landscape-style';
+import { addPhysicalRegionLabels, physicalRegionLabelsId } from './map-labels';
+import { loadRegionalRaster } from './regional-raster';
 
 const viewStorageKey = 'roadfolio:map-view';
 const elevationId = 'roadfolio-elevation';
 const contourId = 'roadfolio-contours';
 const hillshadeId = 'roadfolio-hillshade';
+const elevationTintId = 'roadfolio-elevation-tint';
+const compositeId = 'roadfolio-composite-relief';
 const contourLabelId = 'roadfolio-contour-labels';
 const contourMinZoom = 11;
+const terrainLayers = [compositeId, elevationTintId, hillshadeId, physicalRegionLabelsId];
+
+async function addCompositeRelief(map: Map): Promise<void> {
+  const source = await loadRegionalRaster('./terrain-relief/relief.json');
+  if (!source || !map.getLayer(elevationTintId)) return;
+  const fadeEndZoom = 10.8;
+  map.addSource(compositeId, source);
+  map.addLayer({
+    id: compositeId, source: compositeId, type: 'raster',
+    minzoom: 3.5, maxzoom: fadeEndZoom,
+    layout: { visibility: 'none' },
+    paint: {
+      'raster-opacity': ['interpolate', ['linear'], ['zoom'],
+        3.5, 0, 5, 0.92, 8.3, 0.89, 9.5, 0.53, fadeEndZoom, 0],
+      'raster-fade-duration': 180,
+    },
+  }, elevationTintId);
+}
+
 function addTerrain(map: Map): void {
   // Mapterhorn's global archive has elevation tiles through zoom 12.
   const maxzoom = 12;
@@ -40,18 +63,34 @@ function addTerrain(map: Map): void {
     layer.type === 'line' && layer['source-layer'] === 'waterway',
   )?.id;
   map.addLayer({
+    id: elevationTintId,
+    type: 'color-relief',
+    source: elevationId,
+    minzoom: 4,
+    paint: {
+      'color-relief-color': ['interpolate', ['linear'], ['elevation'],
+        -500, 'rgba(222,232,231,0)', 0, 'rgba(222,232,231,0.18)', 100, 'rgba(222,232,231,0.16)',
+        320, 'rgba(235,232,215,0)', 650, 'rgba(179,159,131,0.16)', 1100, 'rgba(159,139,117,0.24)',
+        2300, 'rgba(148,135,128,0.26)', 4000, 'rgba(182,188,194,0.28)'],
+      'color-relief-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.35, 7, 0.92, 10, 0.87, 15, 0.42],
+    },
+  }, before);
+  map.addLayer({
     id: hillshadeId,
     type: 'hillshade',
     source: elevationId,
     paint: {
-      'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 3, 0.08, 7, 0.32, 10, 0.34, 15, 0.18],
-      'hillshade-shadow-color': '#4F6259',
-      'hillshade-highlight-color': '#F8F6E9',
-      'hillshade-accent-color': '#7E897A',
+      'hillshade-method': 'multidirectional',
+      'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 3, 0.12, 7, 0.5, 10, 0.52, 15, 0.29],
+      'hillshade-shadow-color': ['#374A42', 'rgba(63,83,72,0.48)', 'rgba(73,86,74,0.46)'],
+      'hillshade-highlight-color': ['rgba(250,246,230,0.82)', 'rgba(249,248,235,0.38)', 'rgba(249,247,231,0.34)'],
       'hillshade-illumination-anchor': 'map',
-      'hillshade-illumination-direction': 315,
+      'hillshade-illumination-direction': [315, 45, 245],
+      // Thirty-degree illumination leaves flat ground at the neutral shading value.
+      'hillshade-illumination-altitude': [30, 30, 30],
     },
   }, before);
+  addPhysicalRegionLabels(map);
   map.addLayer({
     id: contourId,
     type: 'line',
@@ -105,6 +144,7 @@ export function initMapViews(controls: HTMLElement, map: Map): void {
 
   contours.checked = false;
   let enabled = false;
+
   function updateContours(): void {
     for (const id of [contourId, contourLabelId]) {
       if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', enabled && contours.checked ? 'visible' : 'none');
@@ -112,8 +152,15 @@ export function initMapViews(controls: HTMLElement, map: Map): void {
   }
 
   function setTerrainVisible(visible: boolean): void {
-    if (visible && !map.getLayer(hillshadeId)) addTerrain(map);
-    if (map.getLayer(hillshadeId)) map.setLayoutProperty(hillshadeId, 'visibility', visible ? 'visible' : 'none');
+    if (visible && !map.getLayer(hillshadeId)) {
+      addTerrain(map);
+      void addCompositeRelief(map).then(() => {
+        if (enabled && map.getLayer(compositeId)) map.setLayoutProperty(compositeId, 'visibility', 'visible');
+      }).catch(error => console.warn('Roadfolio could not load the regional terrain relief.', error));
+    }
+    for (const id of terrainLayers) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+    }
     enabled = visible;
     updateContours();
     terrainButton.setAttribute('aria-pressed', String(enabled));

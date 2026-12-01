@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 const outputDir = fileURLToPath(new URL('../dist/', import.meta.url));
 const workerFile = 'service-worker.js';
 const workerSource = await readFile(new URL('../src/service-worker.js', import.meta.url), 'utf8');
+const regionalTileDirectories = new Set(['land-cover', 'terrain-relief']);
 const files = await readdir(outputDir, { recursive: true, withFileTypes: true });
 const paths = files
   .filter((file) => file.isFile())
   .map((file) => relative(outputDir, join(file.parentPath, file.name)))
-  .filter((path) => path !== workerFile && path.split(/[\\/]/)[0] !== 'land-cover')
+  .filter((path) => path !== workerFile && !regionalTileDirectories.has(path.split(/[\\/]/)[0]))
   .sort();
 
 const assets = paths.map((path) => path.split(/[\\/]/).map(encodeURIComponent).join('/'));

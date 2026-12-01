@@ -4,7 +4,22 @@ import { landBackground } from './landscape-style';
 
 const searchLabelId = 'roadfolio-search-label';
 export const searchPinId = 'roadfolio-search-pin';
+export const physicalRegionLabelsId = 'roadfolio-physical-regions';
 const labelFont = ['Noto Sans Regular'];
+
+// The broad anchors follow NRCan physiography. Range and fjord anchors follow local topographic maps.
+const physicalRegions = [
+  { name: 'Canadian Shield', center: [-76, 51.45], rank: 0 },
+  { name: 'Appalachian Mountains', center: [-70.59, 46.59], rank: 0 },
+  { name: 'Torngat Mountains', center: [-64.28, 59.47], rank: 1 },
+  { name: 'Laurentian Mountains', center: [-74.36, 46.47], rank: 1 },
+  { name: 'Saint Lawrence Lowlands', center: [-72.78, 46], rank: 1 },
+  { name: 'Abitibi Upland', center: [-76.85, 49.72], rank: 1 },
+  { name: 'Monts Chic-Chocs', center: [-66.32, 48.92], rank: 2 },
+  { name: 'White Mountains', center: [-71.37, 44.23], rank: 2 },
+  { name: 'Saguenay Fjord', center: [-70.29, 48.26], rank: 2 },
+  { name: 'Monts Groulx (Uapishka)', center: [-67.98, 51.60], rank: 2 },
+] satisfies { name: string; center: Coordinates; rank: number }[];
 
 const placeLabelSizes: Record<string, ExpressionSpecification> = {
   label_other: ['interpolate', ['linear'], ['zoom'], 9, 10, 13, 12],
@@ -78,6 +93,53 @@ export function addNaturalAreaLabels(map: Map): void {
       'text-halo-blur': 0.4,
     },
   }, firstPlaceLabel?.id);
+}
+
+export function addPhysicalRegionLabels(map: Map): void {
+  const firstSymbol = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
+  const rank: ExpressionSpecification = ['get', 'rank'];
+  map.addSource(physicalRegionLabelsId, {
+    type: 'geojson',
+    attribution: '<a href="https://atlas.gc.ca/phys/en/index.html" title="Physiographic regions · Natural Resources Canada">© NRCan</a>',
+    data: {
+      type: 'FeatureCollection',
+      features: physicalRegions.map(({ name, center, rank }) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: center },
+        properties: { name, rank },
+      })),
+    },
+  });
+  map.addLayer({
+    id: physicalRegionLabelsId,
+    type: 'symbol',
+    source: physicalRegionLabelsId,
+    minzoom: 4,
+    maxzoom: 12,
+    filter: ['step', ['zoom'], ['==', rank, 0], 6, ['<=', rank, 1], 7, true, 10, ['>', rank, 0], 11, ['==', rank, 2]],
+    layout: {
+      'text-field': ['get', 'name'],
+      'text-font': ['Noto Sans Italic'],
+      'text-size': ['interpolate', ['linear'], ['zoom'],
+        4, 14, 6, ['match', rank, 0, 18, 1, 15, 12], 9, ['match', rank, 0, 21, 1, 18, 15],
+        12, 16],
+      'text-letter-spacing': 0.065,
+      'text-max-width': 16,
+      'text-padding': 4,
+      'text-variable-anchor': ['center', 'top', 'bottom'],
+      'symbol-sort-key': rank,
+    },
+    paint: {
+      'text-color': '#324C43',
+      'text-halo-color': landBackground,
+      'text-halo-width': 1.15,
+      'text-halo-blur': 0.4,
+      'text-opacity': ['interpolate', ['linear'], ['zoom'],
+        4, 0.35, 5, 0.96, 6, ['match', rank, 0, 0.98, 1, 0.55, 0], 7, ['match', rank, 2, 0.55, 0.98],
+        8, 0.96, 10, ['match', rank, 0, 0, 1, 0.7, 0.92], 11, ['match', rank, 2, 0.75, 0],
+        12, 0],
+    },
+  }, firstSymbol);
 }
 
 export function setSearchLabels(

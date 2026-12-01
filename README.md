@@ -163,9 +163,12 @@ uses Liberty's US Highway sprites and bundles artwork from
 supported Canadian, US Interstate, and US state systems. Other numbered routes use a neutral
 shield.
 
-Land-cover colours appear in both views. The **Terrain** toggle adds hill
-shading, with stronger relief at regional scales and gentler shading at
-street scale.
+Land-cover colours appear in both views. The **Terrain** toggle adds
+multidirectional hill shading and a subtle elevation tint. A regional relief
+layer brings out broad landforms and adds mid-scale contrast in rugged areas.
+Live hillshade supplies fine detail at every zoom. Terrain also labels selected
+physical regions of eastern Canada and New England, drawing on
+[Natural Resources Canada’s physiographic regions] for the Canadian regions.
 **Contours** adds elevation lines and labels in meters and starts off on
 each page load. Roadfolio fetches elevation
 tiles from [Mapterhorn] and generates contours in a browser worker using
@@ -173,6 +176,33 @@ tiles from [Mapterhorn] and generates contours in a browser worker using
 the original data licenses. The map links to the [elevation source credits][mapterhorn-attribution].
 Coverage and detail vary by location and zoom. Roadfolio remembers whether
 Terrain is enabled.
+
+### Regional terrain relief
+
+The generated layer covers eastern Canada and New England, from 85°W to 55°W
+and 40.5°N to 62°N, including the Torngat Mountains. It uses 512-pixel WebP
+tiles at zooms 4–8 and fades out by zoom 10.8. The live elevation tiles
+supply hillshade and tint at every scale, including outside the region and
+when the generated layer is absent. WorldCover and the basemap supply
+land-cover classes and shorelines.
+
+To regenerate the layer, use Python 3.11 or later with the environment under
+**Regional WorldCover land cover** and the [Protomaps PMTiles CLI]. The extract
+includes a one-degree buffer for the elevation filters.
+
+```sh
+private/worldcover-venv/bin/pip install pmtiles==3.8.1 scipy==1.16.3
+pmtiles extract https://download.mapterhorn.com/planet.pmtiles private/eastern-dem.pmtiles \
+  --bbox=-86,39.5,-54,63 --maxzoom=8
+private/worldcover-venv/bin/python scripts/build-terrain-relief.py private/eastern-dem.pmtiles
+```
+
+On the development VM, the default build took about 89 seconds after
+extracting the elevation data and produced 822 tiles (about 8.5 MiB of WebP
+data). Use `--bounds`, `--minzoom`, and `--maxzoom` to build other regions.
+It publishes versioned XYZ tiles and a manifest under `public/terrain-relief/`,
+outside Git and the PWA shell cache. These files can be served with the app
+and packaged independently for future regional downloads.
 
 ### Regional WorldCover land cover
 
@@ -237,6 +267,8 @@ or its numbering is ambiguous, Roadfolio reports that it cannot resolve it.
 [shield-art]: https://github.com/osm-americana/openstreetmap-americana/tree/30f4ac9cbec1a36b2135ee31aa1fb3357e7131e4/icons
 [shield-license]: https://github.com/osm-americana/openstreetmap-americana/blob/30f4ac9cbec1a36b2135ee31aa1fb3357e7131e4/LICENSE
 [Mapterhorn]: https://mapterhorn.com/faq/
+[Natural Resources Canada’s physiographic regions]: https://open.canada.ca/data/dataset/a3dfbaf4-1b20-4061-aa0a-e7a79953f52d
+[Protomaps PMTiles CLI]: https://docs.protomaps.com/pmtiles/cli
 [ESA WorldCover 2021]: https://doi.org/10.5281/zenodo.7254221
 [ESA data and attribution]: https://esa-worldcover.org/en/data-access#license
 [mapterhorn-attribution]: https://mapterhorn.com/attribution/

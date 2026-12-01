@@ -457,6 +457,10 @@ main {
   .map-options {
     bottom: calc(3.5rem + env(safe-area-inset-bottom));
   }
+
+  main:has(.maplibregl-compact-show) .map-options {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom));
+  }
 }
 
 @media (pointer: coarse) {

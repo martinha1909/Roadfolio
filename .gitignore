@@ -14,3 +14,6 @@ private/
 exploration-data/
 public/land-cover/
 public/.worldcover-*/
+public/terrain-relief/
+public/.terrain-relief-*/
+__pycache__/

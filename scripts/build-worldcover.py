@@ -18,8 +18,10 @@ import numpy as np
 from PIL import Image
 import rasterio
 from rasterio.enums import Resampling
-from rasterio.transform import from_origin
 from rasterio.warp import reproject, transform_bounds
+
+import raster_tiles
+from raster_tiles import TILE_SIZE, grid, tile_windows, transform, write_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/"
@@ -30,8 +32,6 @@ CLASSES = {
     10: "forest", 20: "shrubland", 30: "grass", 40: "farmland", 50: "developed",
     60: "background", 70: "snow", 90: "wetland", 95: "forest", 100: "moss",
 }
-TILE_SIZE = 512
-HALF_WORLD = 20_037_508.342789244
 
 
 def catalog(bounds):
@@ -53,22 +53,6 @@ def catalog(bounds):
         if not next_page:
             break
         page["continuation-token"] = next_page
-
-
-def grid(bounds, zoom):
-    west, south, east, north = bounds
-    size = TILE_SIZE * 2 ** zoom
-    resolution = 2 * HALF_WORLD / size
-    x0 = max(0, math.floor((west + HALF_WORLD) / resolution))
-    x1 = min(size, math.ceil((east + HALF_WORLD) / resolution))
-    y0 = max(0, math.floor((HALF_WORLD - north) / resolution))
-    y1 = min(size, math.ceil((HALF_WORLD - south) / resolution))
-    return x0, y0, x1, y1, resolution
-
-
-def transform(x, y, resolution):
-    return from_origin(x * resolution - HALF_WORLD, HALF_WORLD - y * resolution,
-                       resolution, resolution)
 
 
 def project_source(url, target, zoom):
@@ -97,26 +81,18 @@ def project_source(url, target, zoom):
 
 
 def write_tiles(directory, zoom, data, target, lookup, palette):
-    x0, y0, x1, y1, _ = target
     count, size = 0, 0
-    for x in range(x0 // TILE_SIZE, (x1 - 1) // TILE_SIZE + 1):
-        column = directory / str(zoom) / str(x)
-        column.mkdir(parents=True, exist_ok=True)
-        tile_x = x * TILE_SIZE
-        left, right = max(x0, tile_x), min(x1, tile_x + TILE_SIZE)
-        for y in range(y0 // TILE_SIZE, (y1 - 1) // TILE_SIZE + 1):
-            tile_y = y * TILE_SIZE
-            top, bottom = max(y0, tile_y), min(y1, tile_y + TILE_SIZE)
-            pixels = np.zeros((TILE_SIZE, TILE_SIZE), dtype=np.uint8)
-            pixels[top - tile_y:bottom - tile_y, left - tile_x:right - tile_x] = lookup[
-                data[top - y0:bottom - y0, left - x0:right - x0]]
-            # A transparent tile also represents valid no-data inside the published bounds.
-            image = Image.fromarray(pixels).convert("P")
-            image.putpalette(palette)
-            path = column / f"{y}.png"
-            image.save(path, bits=4, transparency=0)
-            count += 1
-            size += path.stat().st_size
+    for x, y, tile, source in tile_windows(target):
+        pixels = np.zeros((TILE_SIZE, TILE_SIZE), dtype=np.uint8)
+        pixels[tile] = lookup[data[source]]
+        # A transparent tile also represents valid no-data inside the published bounds.
+        image = Image.fromarray(pixels).convert("P")
+        image.putpalette(palette)
+        path = directory / str(zoom) / str(x) / f"{y}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image.save(path, bits=4, transparency=0)
+        count += 1
+        size += path.stat().st_size
     return count, size
 
 
@@ -184,7 +160,8 @@ def main():
         parser.error("Use zoom levels 0–14 in increasing order and at least one worker.")
 
     palette = (ROOT / "src" / "land-cover-palette.json").read_bytes()
-    digest = hashlib.sha256(palette + Path(__file__).read_bytes() + json.dumps(
+    digest = hashlib.sha256(palette + Path(__file__).read_bytes() +
+        Path(raster_tiles.__file__).read_bytes() + json.dumps(
         [args.bounds, args.minzoom, args.maxzoom]).encode()).hexdigest()[:12]
     version = f"worldcover-2021-v200-{digest}"
     output = args.output.resolve()
@@ -205,11 +182,7 @@ def main():
         "attribution": (f'<a href="https://esa-worldcover.org/en/data-access#license" '
                         f'title="{ATTRIBUTION}" aria-label="{ATTRIBUTION}">© ESA WorldCover 2021</a>'),
     }
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=output, delete=False) as file:
-        file.write(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
-    manifest_path = Path(file.name)
-    manifest_path.chmod(0o644)
-    manifest_path.replace(output / "worldcover.json")
+    write_manifest(output / "worldcover.json", manifest)
     print((dataset / "build-stats.json").read_text(), flush=True)
 
 

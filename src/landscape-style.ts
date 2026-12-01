@@ -1,5 +1,6 @@
 import type { Map } from 'maplibre-gl';
 import palette from './land-cover-palette.json';
+import { loadRegionalRaster } from './regional-raster';
 
 export const landCoverColors = {
   Forest: palette.forest,
@@ -9,28 +10,15 @@ export const landCoverColors = {
 
 export const landBackground = palette.background;
 
-type LandCoverTiles = {
-  tiles: string[];
-  bounds: [number, number, number, number];
-  minzoom: number;
-  maxzoom: number;
-  tileSize: number;
-  attribution: string;
-};
-
 export async function addWorldCover(map: Map): Promise<void> {
-  const manifest = new URL('./land-cover/worldcover.json', document.baseURI);
-  const response = await fetch(manifest);
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return;
-  const { tiles, bounds, minzoom, maxzoom, tileSize, attribution } = await response.json() as LandCoverTiles;
+  const source = await loadRegionalRaster('./land-cover/worldcover.json');
+  if (!source) return;
+  const { minzoom, maxzoom } = source;
   const id = 'roadfolio-worldcover';
   const style = map.getStyle();
   if (!style || map.getSource(id)) return;
   const before = style.layers.find(layer => layer.type !== 'background' && layer.type !== 'raster')?.id;
-  map.addSource(id, {
-    type: 'raster', scheme: 'xyz', bounds, minzoom, maxzoom, tileSize, attribution,
-    tiles: tiles.map(tile => new URL(tile, manifest).href.replace(/%7B([xyz])%7D/g, '{$1}')),
-  });
+  map.addSource(id, source);
   map.addLayer({
     id, type: 'raster', source: id, minzoom: Math.max(0, minzoom - 1),
     paint: {
