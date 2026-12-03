@@ -21,7 +21,8 @@ export function initRoadDrawing(
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
         'line-color': outset ? mapSelection.casing : lineColor,
-        'line-width': ['match', ['get', 'part'], 'stretch', 8 + outset, 4 + outset],
+        'line-width': ['match', ['get', 'part'], 'stretch', 8 + outset, 'preview', 3 + outset, 4 + outset],
+        'line-opacity': ['match', ['get', 'part'], 'preview', outset ? 0.75 : 0.58, 1],
       },
     });
   }
@@ -42,10 +43,11 @@ export function initRoadDrawing(
   let stroke: { id: number; points: Coordinates[]; x: number; y: number } | undefined;
   let ignoreClickUntil = 0;
 
-  function render(lines: Coordinates[][], start?: number, end?: number) {
+  function render(lines: Coordinates[][], start?: number, end?: number, preview = false) {
     const features: Feature<LineString | GeoPoint>[] = [];
     for (const points of lines) {
-      if (points.length >= 2) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: points }, properties: {} });
+      if (points.length >= 2) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: points },
+        properties: preview ? { part: 'preview' } : {} });
       else if (points.length) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: points[0] }, properties: {} });
     }
     if (start !== undefined) {
@@ -136,10 +138,10 @@ export function initRoadDrawing(
   canvas.addEventListener('lostpointercapture', cancelStroke);
 
   return {
-    show(lines: Coordinates[][], next: DrawingMode, selected?: number, start?: number, end?: number) {
-      setMode(next);
+    show(lines: Coordinates[][], next: DrawingMode | 'preview', selected?: number, start?: number, end?: number) {
+      setMode(next === 'preview' ? 'view' : next);
       line = lines[0] ?? [];
-      render(lines, start, end);
+      render(lines, start, end, next === 'preview');
       markers.forEach(marker => marker.remove());
       markers = [];
       if (mode !== 'points') return;

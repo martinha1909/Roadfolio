@@ -82,12 +82,13 @@ export function initRoadEditor(
       button.addEventListener('focus', preview);
       button.addEventListener('click', () => {
         selectedCandidate = road;
+        previewCandidate = undefined;
         choiceLabel.textContent = description;
         for (const option of choice.children) option.setAttribute('aria-pressed', String(option === button));
         choiceMenu.open = false;
         editChoice.disabled = false;
         editChoice.focus();
-        preview();
+        redraw();
       });
       choice.append(button);
     }
@@ -100,9 +101,9 @@ export function initRoadEditor(
   function redraw() {
     const stretch = draft?.stretches[stretchIndex];
     const showStretch = mode === 'view' && stretch && !needsReview(stretch);
-    const preview = mode === 'pick' ? previewCandidate ?? selectedCandidate : undefined;
-    const road = preview ?? draft;
-    drawing.show(road ? roadLines(road) : [], mode === 'pick' ? 'view' : mode, selectedPoint,
+    const road = (mode === 'pick' ? previewCandidate ?? selectedCandidate : undefined) ?? draft;
+    const drawingMode = mode === 'pick' ? (previewCandidate ? 'preview' : 'view') : mode;
+    drawing.show(road ? roadLines(road) : [], drawingMode, selectedPoint,
       mode === 'stretch' ? start : showStretch ? stretch.from : undefined,
       showStretch ? stretch.to : undefined);
   }
@@ -312,7 +313,12 @@ export function initRoadEditor(
   panel.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
     event.preventDefault();
-    close.click();
+    if (choiceMenu.open) {
+      choiceMenu.open = false;
+      choiceLabel.focus({ preventScroll: true });
+    } else {
+      close.click();
+    }
   });
   get('road-retry').addEventListener('click', () => void load());
   for (const value of ['points', 'freehand', 'pan'] as const) {
@@ -399,9 +405,13 @@ export function initRoadEditor(
     void run(async () => replaceSaved(await atlasClient.save(road, { details: {}, stretches: [] }, true)));
   });
   function clearRoadPreview() {
+    if (!previewCandidate) return;
     previewCandidate = undefined;
     redraw();
   }
+  choiceMenu.addEventListener('toggle', () => {
+    if (!choiceMenu.open) clearRoadPreview();
+  });
   choice.addEventListener('pointerleave', clearRoadPreview);
   choice.addEventListener('focusout', event => {
     if (!choice.contains(event.relatedTarget as Node | null)) clearRoadPreview();

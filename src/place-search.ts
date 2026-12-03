@@ -136,6 +136,9 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   const results = form.querySelector<HTMLUListElement>('#place-results')!;
   const recentHeading = form.querySelector<HTMLElement>('#place-recent-heading')!;
   const message = form.querySelector<HTMLElement>('#place-search-message')!;
+  const toolbar = document.querySelector<HTMLElement>('.map-toolbar')!;
+  const layersPanel = document.getElementById('layers-panel')!;
+  const roadEditor = document.getElementById('road-editor')!;
   const history = createSearchHistory();
   let timer: number | undefined;
   let request: AbortController | undefined;
@@ -197,6 +200,37 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     }
   }
 
+  function frameResult(center: Coordinates, zoom: number, bounds?: Place['bounds']): void {
+    const viewport = map.getContainer().getBoundingClientRect();
+    const editor = roadEditor.getBoundingClientRect();
+    const zoomControls = map.getContainer().querySelector('.maplibregl-ctrl-top-right .maplibregl-ctrl-group')
+      ?.getBoundingClientRect();
+    const bottomEditor = editor.width > viewport.width * 0.6;
+    const upperEdge = Math.max(form.getBoundingClientRect().bottom,
+      zoomControls && zoomControls.width > zoomControls.height ? zoomControls.bottom : viewport.top);
+    const bottomEdge = Math.min(toolbar.getBoundingClientRect().top || viewport.bottom,
+      layersPanel.getBoundingClientRect().top || viewport.bottom,
+      bottomEditor ? editor.top : viewport.bottom);
+    const top = Math.min(viewport.height * 0.34, Math.max(24, upperEdge - viewport.top + 14));
+    const maxBottom = viewport.height - top - Math.min(36, viewport.height * 0.1);
+    const padding = {
+      top: Math.round(top),
+      bottom: Math.round(Math.min(maxBottom, Math.max(24, viewport.bottom - bottomEdge + 14))),
+      left: 28,
+      right: editor.width && !bottomEditor
+        ? Math.round(Math.min(viewport.width * 0.52, viewport.right - editor.left + 14)) : 28,
+    };
+    const nearby = map.getBounds().contains(center);
+    const duration = nearby ? 420 : 720;
+    if (bounds) {
+      map.fitBounds(bounds, { padding, maxZoom: 16, duration, linear: nearby });
+    } else {
+      const offset: [number, number] = [(padding.left - padding.right) / 2, (padding.top - padding.bottom) / 2];
+      if (nearby) map.easeTo({ center, zoom, offset, duration });
+      else map.flyTo({ center, zoom, offset, duration });
+    }
+  }
+
   async function select(place: Place): Promise<void> {
     dismiss();
     setRoadHighlight(map);
@@ -228,20 +262,11 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
           center,
           pin: true,
         })));
-        if (result.line) {
-          const viewport = map.getContainer().getBoundingClientRect();
-          const controlsBottom = form.getBoundingClientRect().bottom - viewport.top;
-          setRoadHighlight(map, roadShapeFromLines([result.line]), {
-            top: Math.min(controlsBottom + 12, viewport.height / 2),
-            bottom: Math.min(110, viewport.height / 4),
-            left: 48,
-            right: 48,
-          });
-        } else {
-          map.flyTo({ center: result.points[0].center, zoom: 15 });
-        }
-        history.remember(place);
         message.textContent = '';
+        const shape = result.line && roadShapeFromLines([result.line]);
+        if (shape) setRoadHighlight(map, shape);
+        frameResult(result.points[0].center, 15, shape?.bounds);
+        history.remember(place);
       });
       return;
     }
@@ -261,19 +286,16 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
           message.textContent = 'No mapped road shape was found.';
           return;
         }
-        setRoadHighlight(map, road);
-        history.remember(selected ? { ...place, road: { id: selected.id, wayIds, countryCode } } : place);
         message.textContent = '';
+        setRoadHighlight(map, road);
+        frameResult(place.center, place.zoom, road.bounds);
+        history.remember(selected ? { ...place, road: { id: selected.id, wayIds, countryCode } } : place);
       });
       return;
     }
 
     history.remember(place);
-    if (place.bounds) {
-      map.fitBounds(place.bounds, { padding: 40, maxZoom: 16 });
-    } else {
-      map.flyTo({ center: place.center, zoom: place.zoom });
-    }
+    frameResult(place.center, place.zoom, place.bounds);
   }
 
   function showResults(matches: Place[], recent = false): void {
