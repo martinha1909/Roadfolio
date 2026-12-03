@@ -11,6 +11,34 @@ import {
 
 type Mode = DrawingMode | 'pick';
 
+function roadChoiceLabel(road: Road, point: Coordinates): string {
+  const title = wholeRoadDetails(road).name || 'Unnamed road';
+  if (road.kind === 'added') return `${title} · added road`;
+  if (!road.route || road.details.name) return title;
+
+  const { network, ref } = road.route;
+  switch (network.toUpperCase()) {
+    case 'CA:ON:OTTAWA': {
+      const routeLabel = `Ottawa Road ${ref}`;
+      let streetName: string | undefined;
+      let closest = Infinity;
+      for (const piece of road.pieces ?? []) {
+        const { distance } = positionLine(piece.line).project(point);
+        if (distance < closest) {
+          closest = distance;
+          streetName = piece.details.name?.trim();
+        }
+      }
+      if (streetName && streetName !== ref && streetName !== routeLabel) return `${streetName} · ${routeLabel}`;
+      return title === ref ? routeLabel : title;
+    }
+    case 'CA:QC:R':
+      return /^\d+[a-z]?$/i.test(ref) ? `QC-${ref}` : title;
+    default:
+      return title;
+  }
+}
+
 export function initRoadEditor(
   map: MapLibreMap,
   atlas: ReturnType<typeof initAtlasRoadLayers>,
@@ -36,7 +64,7 @@ export function initRoadEditor(
   const restricted = get<HTMLInputElement>('road-access');
   const message = (text: string) => { get('road-message').textContent = text; };
   let roads: Road[] = [];
-  let candidates: Road[] = [];
+  let candidates: { roads: Road[]; point: Coordinates } | undefined;
   let selectedCandidate: Road | undefined;
   let previewCandidate: Road | undefined;
   let draft: Road | undefined;
@@ -61,15 +89,15 @@ export function initRoadEditor(
   }
 
   function showChoices() {
-    get('road-choices').hidden = mode !== 'pick' || candidates.length === 0;
+    get('road-choices').hidden = mode !== 'pick' || !candidates?.roads.length;
     selectedCandidate = previewCandidate = undefined;
     choiceMenu.open = false;
     choiceLabel.textContent = 'Choose a road';
     editChoice.disabled = true;
     choice.replaceChildren();
-    for (const road of candidates) {
-      const title = wholeRoadDetails(road).name || 'Unnamed road';
-      const description = road.kind === 'mapped' ? title : `${title} · added road`;
+    if (mode !== 'pick' || !candidates) return;
+    for (const road of candidates.roads) {
+      const description = roadChoiceLabel(road, candidates.point);
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = description;
@@ -135,7 +163,7 @@ export function initRoadEditor(
     for (const value of ['points', 'freehand', 'pan'] as const) {
       get(`road-${value}`).setAttribute('aria-pressed', String(mode === value));
     }
-    const instructions = mode === 'pick' && candidates.length > 1 ? 'Preview a road, then select it to edit.'
+    const instructions = mode === 'pick' && candidates && candidates.roads.length > 1 ? 'Preview a road, then select it to edit.'
       : mode === 'points' ? 'Tap to add points. Drag a blue point to move it.'
       : mode === 'freehand' ? 'Drag along the road. Choose Pan map to move the map between strokes.'
       : mode === 'pan' ? 'Move the map, then choose Points or Freehand to continue drawing.'
@@ -191,7 +219,7 @@ export function initRoadEditor(
     startingState = JSON.stringify(draft);
     stretchIndex = -1;
     selectedPoint = undefined;
-    candidates = [];
+    candidates = undefined;
     reviewedLines.clear();
     for (const stretch of draft.stretches) reviewedLines.set(stretch, draft.line);
     undo.length = 0;
@@ -204,7 +232,7 @@ export function initRoadEditor(
   }
 
   function dismissPicker() {
-    candidates = [];
+    candidates = undefined;
     changeMode('view');
   }
 
@@ -426,7 +454,7 @@ export function initRoadEditor(
     else message('');
   }
 
-  function selectHits(hits: Road[]) {
+  function selectHits(hits: Road[], point: Coordinates) {
     hits = [...new Map(hits.map(road => [road.id, road])).values()];
     if (hits.length === 1) return switchRoad(hits[0]);
     if (hits.length === 0 && draft) {
@@ -434,7 +462,7 @@ export function initRoadEditor(
       message('No editable road found at this point.');
       return;
     }
-    candidates = hits;
+    candidates = { roads: hits, point };
     changeMode('pick');
     if (!hits.length) message('No editable road found at this point.');
   }
@@ -455,12 +483,12 @@ export function initRoadEditor(
     const metresPerPixel = geographicDistance(point, map.unproject([x + 1, y]).wrap().toArray());
     const { wayIds, probes } = filters.waysAt(area, point, 12 * metresPerPixel);
     if (!wayIds.size && !probes.length && known.length === saved.length) {
-      if (known.length) selectHits(known);
+      if (known.length) selectHits(known, point);
       else if (mode === 'pick') dismissPicker();
       return;
     }
     if (!draft) {
-      candidates = known;
+      candidates = { roads: known, point };
       changeMode('pick');
     }
     void run(async () => {
@@ -477,7 +505,7 @@ export function initRoadEditor(
       const ids = [...new Set([...saved, ...hits].flatMap(road => road.kind === 'mapped' && !road.pieces
         && !knownWays.has(road.wayId) ? [road.wayId] : []))].slice(0, 32);
       const resolved = ids.length ? await atlasClient.resolve(point, ids) : [];
-      selectHits([...known, ...resolved.map(({ road }) => road)]);
+      selectHits([...known, ...resolved.map(({ road }) => road)], point);
     });
   });
 
