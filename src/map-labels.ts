@@ -24,23 +24,27 @@ const physicalRegions = [
 
 const placeLabelSizes: Record<string, ExpressionSpecification> = {
   label_other: ['interpolate', ['linear'], ['zoom'], 9, 10, 13, 12],
-  label_village: ['interpolate', ['linear'], ['zoom'], 9, 11, 13, 13],
-  label_town: ['interpolate', ['linear'], ['zoom'], 6, 11.5, 12, 15],
+  label_village: ['interpolate', ['linear'], ['zoom'], 9, 11.25, 13, 13.25],
+  label_town: ['interpolate', ['linear'], ['zoom'], 6, 11.75, 12, 15.25],
   label_city: ['interpolate', ['linear'], ['zoom'], 4, 12, 7, 15.5, 12, 19],
   label_city_capital: ['interpolate', ['linear'], ['zoom'], 4, 13, 7, 16, 12, 20],
 };
 
 export const roadLabelPaint = {
-  'text-color': '#42586A',
+  'text-color': '#394F63',
   'text-halo-color': landBackground,
-  'text-halo-width': 1.05,
-  'text-halo-blur': 0.3,
+  'text-halo-width': 1.15,
+  'text-halo-blur': 0.23,
 };
 
 export function styleBasemapLabels(map: Map): void {
-  const waterLabelPaint = { ...roadLabelPaint, 'text-color': '#254456', 'text-halo-color': '#ECF3F5' };
+  const waterLabelPaint = { ...roadLabelPaint, 'text-color': '#23465F', 'text-halo-color': '#E4F0F6' };
   for (const layer of map.getStyle().layers) {
     if (layer.type !== 'symbol') continue;
+    if (layer.id === 'poi_transit') {
+      map.setPaintProperty(layer.id, 'icon-opacity', 0.75);
+      map.setPaintProperty(layer.id, 'text-opacity', 0.82);
+    }
     const source = layer['source-layer'];
     const paint = layer.id.startsWith('highway-name-') ? roadLabelPaint
       : source === 'water_name' || source === 'waterway' ? waterLabelPaint : undefined;
@@ -60,10 +64,10 @@ export function styleBasemapLabels(map: Map): void {
     map.setLayoutProperty(id, 'text-transform', 'none');
     map.setLayoutProperty(id, 'text-letter-spacing', 0.015);
     map.setLayoutProperty(id, 'text-padding', city ? 4 : 3);
-    map.setPaintProperty(id, 'text-color', city ? '#253743' : '#3E5159');
+    map.setPaintProperty(id, 'text-color', city ? '#253746' : id === 'label_town' ? '#334A57' : '#465A63');
     map.setPaintProperty(id, 'text-halo-color', landBackground);
-    map.setPaintProperty(id, 'text-halo-width', city ? 1.25 : 1.1);
-    map.setPaintProperty(id, 'text-halo-blur', 0.35);
+    map.setPaintProperty(id, 'text-halo-width', city ? 1.35 : 1.15);
+    map.setPaintProperty(id, 'text-halo-blur', 0.25);
   }
 }
 
@@ -89,10 +93,10 @@ export function addNaturalAreaLabels(map: Map): void {
       'symbol-sort-key': ['coalesce', ['get', 'rank'], 100],
     },
     paint: {
-      'text-color': '#41624E',
+      'text-color': '#395C48',
       'text-halo-color': landBackground,
-      'text-halo-width': 1,
-      'text-halo-blur': 0.4,
+      'text-halo-width': 1.1,
+      'text-halo-blur': 0.3,
     },
   }, firstPlaceLabel?.id);
 }
@@ -134,8 +138,8 @@ export function addPhysicalRegionLabels(map: Map): void {
     paint: {
       'text-color': '#304B3E',
       'text-halo-color': landBackground,
-      'text-halo-width': 1.25,
-      'text-halo-blur': 0.4,
+      'text-halo-width': 1.35,
+      'text-halo-blur': 0.3,
       'text-opacity': ['interpolate', ['linear'], ['zoom'],
         4, 0.35, 5, 0.96, 6, ['match', rank, 0, 0.98, 1, 0.55, 0], 7, ['match', rank, 2, 0.55, 0.98],
         8, 0.96, 10, ['match', rank, 0, 0, 1, 0.7, 0.92], 11, ['match', rank, 2, 0.75, 0],
