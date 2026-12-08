@@ -87,6 +87,7 @@ function withLegacyEdits(road, store) {
 function ratingChanges(road, edit, saved) {
   const current = new Map(saved.map(piece => [piece.key, piece]));
   const changes = [];
+  const selected = edit.wholeRoad ? [wholeRoadRange] : edit.ranges ?? [edit.range];
   for (const { piece, from, to, reversed } of ratingRoadPieces(road)) {
     const previous = current.get(piece.key);
     const changed = previous && !sameLine(previous.line, piece.line);
@@ -94,16 +95,16 @@ function ratingChanges(road, edit, saved) {
       if (changed) changes.push({ ...piece, ratings: [] });
       continue;
     }
-    let range = wholeRoadRange;
-    if (!edit.wholeRoad) {
-      const start = Math.max(edit.range.from, from);
-      const end = Math.min(edit.range.to, to);
-      if (end - start <= ratingRangeEpsilon) continue;
+    const localRanges = edit.wholeRoad ? selected : selected.flatMap(range => {
+      const start = Math.max(range.from, from);
+      const end = Math.min(range.to, to);
+      if (end - start <= ratingRangeEpsilon) return [];
       const local = { from: (start - from) / (to - from), to: (end - from) / (to - from) };
-      range = reversed ? reverseRange(local) : local;
-    }
+      return [reversed ? reverseRange(local) : local];
+    });
+    if (!localRanges.length) continue;
     if (changed) throw new RequestError(409, 'This stretch has ratings on an older road line. Review them before saving.');
-    const ratings = applyRating(previous?.ratings ?? [], range, edit.value);
+    const ratings = localRanges.reduce((ratings, range) => applyRating(ratings, range, edit.value), previous?.ratings ?? []);
     if (JSON.stringify(ratings) !== JSON.stringify(previous?.ratings ?? [])) {
       const updated = { ...piece, ratings };
       changes.push(updated);
@@ -135,18 +136,20 @@ export function roadApi() {
 
     async function editRatings(request) {
       const edit = await readEdit(request, ['version', 'id', 'roadVersion', 'sourceRevision', 'point',
-        'range', 'wholeRoad', 'value', 'clearOldGeometry']);
-      const { id, point, roadVersion, sourceRevision, range, wholeRoad, value, clearOldGeometry } = edit;
+        'range', 'ranges', 'wholeRoad', 'value', 'clearOldGeometry']);
+      const { id, point, roadVersion, sourceRevision, range, ranges, wholeRoad, value, clearOldGeometry } = edit;
       if (typeof id !== 'string' || ![addedRoadId, mappedRoadId, identityId].some(pattern => pattern.test(id))
           || !isCoordinates(point) || !Number.isSafeInteger(roadVersion) || roadVersion < 0
           || (sourceRevision !== undefined && typeof sourceRevision !== 'string')) {
         throw new RequestError(400, 'Choose a road to rate.');
       }
       if (clearOldGeometry === true) {
-        if (range !== undefined || wholeRoad !== undefined || value !== undefined) {
+        if (range !== undefined || ranges !== undefined || wholeRoad !== undefined || value !== undefined) {
           throw new RequestError(400, 'Removing older ratings must be a separate action.');
         }
-      } else if (clearOldGeometry !== undefined || (wholeRoad === true ? range !== undefined : wholeRoad !== undefined || !range)
+      } else if (clearOldGeometry !== undefined
+          || (wholeRoad === true ? range !== undefined || ranges !== undefined
+            : wholeRoad !== undefined || (ranges === undefined ? !range : range !== undefined || !Array.isArray(ranges)))
           || (value !== null && (!value || !Object.hasOwn(ratingLevels, value.level)
             || typeof value.note !== 'string' || value.note.length > maxRatingNoteLength))) {
         throw new RequestError(400, 'Choose a valid rating for the whole road or a stretch.');

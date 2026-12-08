@@ -231,10 +231,12 @@ export function createRoadIdentities(loadWays, isMappedWay, sourceRoad) {
       if (pieces.some(piece => piece.details[key] !== providerDetails[key])) providerDetails[key] = 'unknown';
     }
     const sourceRevision = createHash('sha256').update(JSON.stringify({ pieces, providerDetails })).digest('hex');
+    const directions = route && Object.fromEntries(route.members.filter(member => routeMember(member) && member.role)
+      .map(({ ref, role }) => [ref, role]));
     const road = {
       id, sourceRevision, kind: 'mapped', wayId: anchor, roadClass: first.roadClass, version: 0, line: first.line,
       pieces, providerDetails, details: {}, stretches: [],
-      ...(route ? { route: { relationId: route.id, network: route.tags.network, ref: route.tags.ref } } : {}),
+      ...(route ? { route: { relationId: route.id, network: route.tags.network, ref: route.tags.ref, directions } } : {}),
     };
     return route ? road : remember(id, road);
   }

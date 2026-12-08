@@ -11,7 +11,11 @@ export const ratingLevels = {
 
 export type RatingLevel = keyof typeof ratingLevels;
 export type RoadRange = { from: number; to: number };
-export type RatingSelection = { wholeRoad: true; range?: never } | { range: RoadRange; wholeRoad?: never };
+export type RatingSection = RoadRange & { paired?: RoadRange };
+export type RatingSelection =
+  | { wholeRoad: true; range?: never; ranges?: never }
+  | { range: RoadRange; wholeRoad?: never; ranges?: never }
+  | { ranges: [RoadRange, RoadRange]; wholeRoad?: never; range?: never };
 export type RatingValue = { level: RatingLevel; note: string };
 export type RoadRating = RoadRange & RatingValue;
 export type RatingPiece = {
@@ -104,6 +108,13 @@ export function uniformRating(ranges: readonly RoadRating[], selection: RoadRang
   if (selection.to - end <= ratingRangeEpsilon) return first;
 }
 
+export function uniformSectionRating(ranges: readonly RoadRating[], section: RatingSection): RatingValue | undefined {
+  const first = uniformRating(ranges, section);
+  if (!section.paired) return first;
+  const second = uniformRating(ranges, section.paired);
+  return first && second && sameRating(first, second) ? first : undefined;
+}
+
 export function ratingSplitSections(path: ReturnType<typeof positionRoadLines>, splits: readonly number[],
   ratings: readonly RoadRating[] = []): RoadRange[] {
   const boundaries = [...new Set([0, ...path.breaks, ...splits, ...ratings.flatMap(({ from, to }) => [from, to]), 1])]
@@ -115,17 +126,18 @@ export function ratingSplitSections(path: ReturnType<typeof positionRoadLines>, 
 }
 
 export function ratingSectionAt(
-  sections: readonly RoadRange[], path: ReturnType<typeof positionRoadLines>, point: Coordinates,
+  sections: readonly RatingSection[], path: ReturnType<typeof positionRoadLines>, point: Coordinates,
   fraction = path.project(point).fraction,
-): RoadRange | undefined {
+): RatingSection | undefined {
+  const intervals = (section: RatingSection) => section.paired ? [section, section.paired] : [section];
   if (path.breaks.includes(fraction)) {
     const previous = path.pointAt(fraction, true);
     if (geographicDistance(point, previous) < geographicDistance(point, path.pointAt(fraction))) {
-      return sections.find(section => section.to === fraction);
+      return sections.find(section => intervals(section).some(range => range.to === fraction));
     }
   }
-  return sections.find(section => section.from <= fraction && fraction < section.to)
-    ?? (fraction === 1 ? sections.at(-1) : undefined);
+  return sections.find(section => intervals(section).some(range => range.from <= fraction
+    && (fraction < range.to || (fraction === 1 && range.to === 1))));
 }
 
 export function applyRating(ratings: readonly RoadRating[], range: RoadRange, value: RatingValue | null): RoadRating[] {
@@ -156,5 +168,9 @@ export function isValidRatingRange(range: RoadRange, path: ReturnType<typeof pos
 }
 
 export function isValidRatingSelection(selection: RatingSelection, path: ReturnType<typeof positionRoadLines>): boolean {
-  return selection.wholeRoad ? path.length >= minimumStretchLength : isValidRatingRange(selection.range, path);
+  if (selection.wholeRoad) return path.length >= minimumStretchLength;
+  if (!selection.ranges) return isValidRatingRange(selection.range, path);
+  const [a, b] = selection.ranges;
+  return selection.ranges.length === 2 && Boolean(a && b)
+    && isValidRatingRange(a, path) && isValidRatingRange(b, path) && a.to <= b.from;
 }

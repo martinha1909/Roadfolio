@@ -2,7 +2,7 @@ import type { ExpressionSpecification, GeoJSONSource, Map } from 'maplibre-gl';
 import { placeCategories, placeCategoryIds, type PersonalPlace, type PlaceCategory } from './personal-place';
 
 const layerId = 'roadfolio-personal-places';
-export const personalPlaceMinZoom = 5;
+export const personalPlaceMinZoom = 1.5;
 
 function iconMarkup(category: PlaceCategory): string {
   const { color, icon } = placeCategories[category];
@@ -40,7 +40,8 @@ export function initPersonalPlaceSymbols(map: Map) {
     layout: {
       visibility: 'none',
       'icon-image': ['concat', 'personal-place-', ['get', 'primary']],
-      'icon-size': ['interpolate', ['linear'], ['zoom'], personalPlaceMinZoom, 0.82, 9, 0.94, 14, 1.04],
+      'icon-size': ['interpolate', ['linear'], ['zoom'],
+        personalPlaceMinZoom, 0.54, 3, 0.64, 5, 0.82, 9, 0.94, 14, 1.04],
       'icon-padding': 3,
       'text-optional': true,
       'text-field': ['step', ['zoom'], '', 10, ['get', 'name']],

@@ -4,9 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
+import { dividedRoadRating } from '../src/divided-road-rating.ts';
 import {
   isValidRatingRange, isValidRatingSelection, ratingRangesOnRoad, ratingRoadPieces, ratingSectionAt, ratingSplitSections,
-  reverseRange, uniformRating,
+  reverseRange, uniformRating, uniformSectionRating,
 } from '../src/road-rating.ts';
 import { positionRoadLines } from '../src/geography.ts';
 import { openRoadStore } from '../server/road-store.mjs';
@@ -80,6 +81,35 @@ test('rating selection follows the clicked rated or unrated section', () => {
   assert.deepEqual(ratingSectionAt(sections, path, path.pointAt(0.5)), { from: 0.4, to: gap });
   assert.deepEqual(ratingSectionAt(sections, path, line.at(-1)), { from: 0.4, to: gap });
   assert.deepEqual(ratingSectionAt(sections, path, disconnected[0]), { from: gap, to: 1 });
+});
+
+test('a split on either carriageway selects both sides of the same highway section', () => {
+  const north = [[-79.68, 44.2], [-79.68, 44.4]];
+  const south = [[-79.6798, 44.4], [-79.6786, 44.2]];
+  const road = {
+    ...mapped('mapped-route-400', 8, north, [{ wayId: 8, line: north }, { wayId: 9, line: south }]),
+    route: { directions: { 8: 'northbound', 9: 'southbound' } },
+  };
+  const path = positionRoadLines([north, south]);
+  const divided = dividedRoadRating(road, path);
+  for (const midway of [[-79.68, 44.3], [-79.6792, 44.3]]) {
+    const split = divided.pair(path.project(midway).fraction);
+    assert.equal(split.length, 2);
+    const sections = divided.sections([split], []);
+    assert.equal(sections.length, 2);
+    assert.deepEqual(sections[0], {
+      from: 0, to: split[0], paired: { from: split[1], to: 1 },
+    });
+    assert.equal(ratingSectionAt(sections, path, [-79.68, 44.25]), sections[0]);
+    assert.equal(ratingSectionAt(sections, path, [-79.6798, 44.25]), sections[0]);
+    assert.equal(ratingSectionAt(sections, path, [-79.6798, 44.35]), sections[1]);
+    const { from, to, paired } = sections[0];
+    const ratings = [{ from, to, ...enjoyable }, { ...paired, ...enjoyable }];
+    const reopened = divided.sections([], ratings);
+    assert.deepEqual(reopened, sections);
+    assert.deepEqual(uniformSectionRating(ratings, reopened[0]), ratings[0]);
+  }
+  assert.equal(dividedRoadRating({ ...road, route: { directions: { 8: 'northbound' } } }, path), undefined);
 });
 
 test('shared atlas applies, persists and clears only the selected ranges', async t => {
@@ -164,4 +194,15 @@ test('shared atlas applies, persists and clears only the selected ranges', async
   const removed = await rateWhole(7, null);
   assert.equal(removed.status, 200);
   assert.deepEqual(removed.body.pieces.map(piece => piece.key), ['way-7']);
+
+  const paired = { ...roadInfo, version: 8, value: enjoyable };
+  assert.equal((await request('/ratings', { ...paired, ranges: [{ from: 0, to: 0.1 }, { from: 0.05, to: 0.2 }] })).status, 400);
+  const savedPair = await request('/ratings', { ...paired, ranges: [{ from: 0, to: 0.1 }, { from: 0.95, to: 1 }] });
+  assert.equal(savedPair.status, 200);
+  assert.equal(savedPair.body.version, 9);
+  assert.deepEqual(savedPair.body.pieces.map(piece => piece.key), ['way-7', 'way-8', 'way-9']);
+  const restored = await request('/ratings', { ...paired, version: 9, value: null,
+    ranges: [{ from: 0, to: 0.1 }, { from: 0.95, to: 1 }] });
+  assert.equal(restored.body.version, 10);
+  assert.deepEqual(restored.body.pieces.map(piece => piece.key), ['way-7']);
 });

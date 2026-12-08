@@ -2,10 +2,11 @@ import { Marker, type ExpressionSpecification, type GeoJSONSource, type Map, typ
 import type { Feature, Point as GeoPoint, LineString } from 'geojson';
 import { positionLine, positionRoadLines, type Coordinates } from './geography';
 import { maxRoadPoints } from './road';
+import type { RoadRange } from './road-rating';
 import { mapSelection } from './road-style';
 
 export type DrawingMode = 'points' | 'freehand' | 'pan' | 'stretch' | 'view';
-type RatingPreview = { color?: string; path?: ReturnType<typeof positionRoadLines>; splitPoints?: readonly number[] };
+type RatingPreview = { color?: string; path?: ReturnType<typeof positionRoadLines>; splitPoints?: readonly number[]; paired?: RoadRange };
 const sourceId = 'roadfolio-road-draft';
 
 export function snapRoadEndpoint(
@@ -78,7 +79,9 @@ export function initRoadDrawing(
     if (start !== undefined) {
       const path = rating?.path ?? positionRoadLines(lines);
       if (end !== undefined) {
-        for (const coordinates of path.section(start, end)) {
+        const selected = path.section(start, end);
+        if (rating?.paired) selected.push(...path.section(rating.paired.from, rating.paired.to));
+        for (const coordinates of selected) {
           features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates },
             properties: rating ? { part: 'rating-range', ratingColor: rating.color } : { part: 'stretch' } });
         }

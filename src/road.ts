@@ -48,7 +48,7 @@ export type MappedRoad = RoadRecord & {
   sourceRevision: string;
   providerDetails: RoadDetails;
   pieces?: RoadPiece[];
-  route?: { relationId: number; network: string; ref: string };
+  route?: { relationId: number; network: string; ref: string; directions?: Record<number, string> };
   inherited?: RoadStretch[];
   editConflict?: string;
 };
