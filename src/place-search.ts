@@ -6,7 +6,7 @@ import { createSearchHistory } from './search-history';
 import { geographicDistance, type Coordinates } from './geography';
 import { atlasClient, type RoadIdentity } from './atlas-client';
 import { roadLines } from './road';
-import { expandRoadAbbreviations, namedRoadQuery, normalizeRoadName, roadNameSearchRadius } from './road-search';
+import { expandRoadAbbreviations, namedRoadQuery, normalizeRoadName, numberedHighwayQuery, roadNameSearchRadius } from './road-search';
 
 export type Place = {
   name: string;
@@ -377,6 +377,16 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     await lookup('Searching…', 'Place search is unavailable. Try again.', 24000, async (signal) => {
       const namedRoad = kilometres ? undefined : namedRoadQuery(query);
       const center = map.getCenter().wrap().toArray();
+      if (!kilometres && numberedHighwayQuery(query)) {
+        const routes = await atlasClient.searchNumberedRoute(center, query, signal).catch(() => []);
+        signal.throwIfAborted();
+        if (routes.length) {
+          showResults(routes.map(({ id, name, detail, center, wayId, countryCode }) => ({
+            name, detail, category: 'Road', center, zoom: 15, road: { id, wayIds: [wayId], countryCode },
+          })));
+          return;
+        }
+      }
       const url = new URL('https://photon.komoot.io/api/');
       url.search = new URLSearchParams({ q: expandRoadAbbreviations(query), limit: '5' }).toString();
       const local = kilometres ? Promise.resolve([]) : atlasClient.named(signal).catch(() => []);

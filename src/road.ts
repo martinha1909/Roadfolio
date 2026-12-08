@@ -121,7 +121,9 @@ export function requiresSpecializedVehicle(details: RoadDetails): boolean {
   return details.passengerCars === 'unsuitable' || details.passengerCars === 'atv-only';
 }
 
-export function roadSections(road: Road): { line: Coordinates[]; details: RoadDetails; wayId?: number; roadClass?: RoadClass }[] {
+export function roadSections(road: Road): {
+  line: Coordinates[]; from: number; to: number; details: RoadDetails; wayId?: number; roadClass?: RoadClass;
+}[] {
   if (road.kind === 'mapped' && road.pieces) {
     const { pieces } = road;
     const { length, parts } = positionRoadLines(roadLines(road));
@@ -158,6 +160,6 @@ function splitRoadLine(position: ReturnType<typeof positionLine>, base: RoadDeta
     for (const stretch of stretches) {
       if (stretch.from <= from && stretch.to >= to) Object.assign(details, stretch.details);
     }
-    return { line: position.section(from, to), details };
+    return { line: position.section(from, to), from, to, details };
   });
 }

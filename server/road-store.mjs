@@ -11,6 +11,15 @@ export function openRoadStore(path) {
       version INTEGER NOT NULL,
       body TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS road_rating_state (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      version INTEGER NOT NULL
+    ) STRICT;
+    INSERT OR IGNORE INTO road_rating_state VALUES (1, 0);
+    CREATE TABLE IF NOT EXISTS road_rating_pieces (
+      key TEXT PRIMARY KEY,
+      body TEXT NOT NULL
+    ) STRICT;
   `);
   const list = db.prepare('SELECT body FROM roads ORDER BY id');
   const named = db.prepare(`
@@ -24,6 +33,27 @@ export function openRoadStore(path) {
   const insert = db.prepare('INSERT INTO roads VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING');
   const update = db.prepare('UPDATE roads SET version = ?, body = ? WHERE id = ? AND version = ?');
   const remove = db.prepare('DELETE FROM roads WHERE id = ? AND version = ?');
+  const listRatings = db.prepare('SELECT version, body FROM road_rating_state LEFT JOIN road_rating_pieces ON true ORDER BY key');
+  const saveRating = db.prepare('INSERT INTO road_rating_pieces VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body');
+  const removeRating = db.prepare('DELETE FROM road_rating_pieces WHERE key = ?');
+  const advanceRatings = db.prepare('UPDATE road_rating_state SET version = version + 1 WHERE id = 1');
+
+  function ratings() {
+    const rows = listRatings.all();
+    return { version: rows[0].version, pieces: rows.flatMap(row => row.body ? [JSON.parse(row.body)] : []) };
+  }
+
+  function transaction(action) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = action();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
 
   return {
     list: () => list.all().map(({ body }) => JSON.parse(body)),
@@ -45,7 +75,24 @@ export function openRoadStore(path) {
       // Retrying after a lost response can acknowledge the same committed edit.
       return find.get(road.id)?.body === body;
     },
-    remove: (id, version) => remove.run(id, version).changes === 1,
+    remove: (id, version) => transaction(() => {
+      if (remove.run(id, version).changes !== 1) return false;
+      if (removeRating.run(id).changes) advanceRatings.run();
+      return true;
+    }),
+    ratings,
+    updateRatings: (version, change) => transaction(() => {
+      const current = ratings();
+      if (current.version !== version) return;
+      const changes = change(current.pieces);
+      if (!changes.length) return current;
+      for (const piece of changes) {
+        if (piece.ratings.length) saveRating.run(piece.key, JSON.stringify(piece));
+        else removeRating.run(piece.key);
+      }
+      advanceRatings.run();
+      return ratings();
+    }),
     close: () => db.close(),
   };
 }

@@ -8,6 +8,7 @@ export const roadColors = {
 } as const;
 
 export const mapSelection = { line: '#2457BB', casing: '#FCFBF5', text: '#19396C' } as const;
+export const explorationRoad = { line: '#818893', casing: '#F9F7F0' } as const;
 
 const zoomStops = [5, 8, 10, 13, 16, 20] as const;
 type RoadWidths = readonly [number, number, number, number, number, number];
@@ -40,6 +41,11 @@ export const roadMarkings = {
   'unsuitable-for-cars': { color: '#7C3AED', offset: 4.8, dash: [1, 1.4] },
 } as const satisfies Record<string, RoadMarking>;
 
+export function roadMarkingDash(key: keyof typeof roadMarkings, exploration = false) {
+  const { dash }: RoadMarking = roadMarkings[key];
+  return exploration && key === 'closed' ? [1, 1.6] : dash;
+}
+
 export const roadSurface: ExpressionSpecification = [
   'match', ['get', 'surface'], 'paved', 'paved', 'unpaved', 'unpaved', 'unknown',
 ];
@@ -54,11 +60,11 @@ function byRoadClass(roadClass: ExpressionSpecification, at: (tier: RoadClass) =
     'secondary', at('secondary'), 'link', at('link'), 'service', at('service'), at('local')];
 }
 
-export function roadWidth(part: 'line' | 'casing', roadClass: ExpressionSpecification): ExpressionSpecification {
+export function roadWidth(part: 'line' | 'casing', roadClass: ExpressionSpecification, scale = 1): ExpressionSpecification {
   const width: ExpressionSpecification = ['interpolate', ['linear'], ['zoom']];
   for (const [index, zoom] of zoomStops.entries()) {
     const at = (tier: RoadClass) => roadClasses[tier].line[index] + (part === 'casing' ? roadClasses[tier].casing[index] : 0);
-    width.push(zoom, byRoadClass(roadClass, at));
+    width.push(zoom, byRoadClass(roadClass, tier => at(tier) * scale));
   }
   return width;
 }
@@ -75,12 +81,13 @@ export function roadOpacity(roadClass: ExpressionSpecification): ExpressionSpeci
   return opacity;
 }
 
-export function roadMarkingPaint(key: keyof typeof roadMarkings): NonNullable<LineLayerSpecification['paint']> {
-  const { color, offset, dash }: RoadMarking = roadMarkings[key];
+export function roadMarkingPaint(key: keyof typeof roadMarkings, exploration = false): NonNullable<LineLayerSpecification['paint']> {
+  const { color, offset } = roadMarkings[key];
+  const pattern = roadMarkingDash(key, exploration);
   return {
     'line-color': color,
     'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 12, 1.35, 17, 1.8],
     'line-offset': ['interpolate', ['linear'], ['zoom'], 5, offset * 0.5, 16, offset],
-    ...(dash ? { 'line-dasharray': [...dash] } : {}),
+    ...(pattern ? { 'line-dasharray': [...pattern] } : {}),
   };
 }

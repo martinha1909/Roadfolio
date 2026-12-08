@@ -5,7 +5,18 @@ import { maxRoadPoints } from './road';
 import { mapSelection } from './road-style';
 
 export type DrawingMode = 'points' | 'freehand' | 'pan' | 'stretch' | 'view';
+type RatingPreview = { color?: string; path?: ReturnType<typeof positionRoadLines> };
 const sourceId = 'roadfolio-road-draft';
+
+export function snapRoadEndpoint(
+  map: Map, event: MapMouseEvent, path: ReturnType<typeof positionRoadLines>,
+): number | undefined {
+  const { fraction, point: location } = path.project(event.lngLat.wrap().toArray());
+  const point = map.project(location);
+  const worldWidth = 512 * (2 ** map.getZoom());
+  const dx = ((point.x - event.point.x + 1.5 * worldWidth) % worldWidth) - worldWidth / 2;
+  return Math.hypot(dx, point.y - event.point.y) <= 24 ? fraction : undefined;
+}
 
 export function initRoadDrawing(
   map: Map,
@@ -14,23 +25,30 @@ export function initRoadDrawing(
   onMessage: (message: string) => void,
 ) {
   map.addSource(sourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  const lineColor: ExpressionSpecification = ['match', ['get', 'part'], 'stretch', '#E69A39', mapSelection.line];
+  const lineColor: ExpressionSpecification = ['match', ['get', 'part'],
+    'stretch', '#E69A39', 'rating-road', '#77818D', 'rating-range', ['coalesce', ['get', 'ratingColor'], '#718191'],
+    mapSelection.line];
   for (const [id, outset] of [[`${sourceId}-casing`, 2], [sourceId, 0]] as const) {
     map.addLayer({
       id, source: sourceId, type: 'line',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-color': outset ? mapSelection.casing : lineColor,
-        'line-width': ['match', ['get', 'part'], 'stretch', 8 + outset, 'preview', 3 + outset, 4 + outset],
-        'line-opacity': ['match', ['get', 'part'], 'preview', outset ? 0.75 : 0.58, 1],
+        'line-color': outset ? ['match', ['get', 'part'], 'rating-range', '#263744', mapSelection.casing] : lineColor,
+        'line-width': ['match', ['get', 'part'], 'stretch', 8 + outset, 'rating-range', 6 + 2 * outset,
+          'preview', 3 + outset, 'rating-road', 2 + outset, 4 + outset],
+        'line-opacity': ['match', ['get', 'part'], 'preview', outset ? 0.75 : 0.58, 'rating-road', 0.40, 1],
       },
     });
   }
   map.addLayer({
     id: `${sourceId}-points`, source: sourceId, type: 'circle',
     filter: ['==', ['geometry-type'], 'Point'],
-    paint: { 'circle-color': lineColor,
-      'circle-radius': 6, 'circle-stroke-color': mapSelection.casing, 'circle-stroke-width': 2 },
+    paint: {
+      'circle-color': lineColor,
+      'circle-radius': 6,
+      'circle-stroke-color': mapSelection.casing,
+      'circle-stroke-width': 2,
+    },
   });
 
   const canvas = map.getCanvasContainer();
@@ -43,24 +61,26 @@ export function initRoadDrawing(
   let stroke: { id: number; points: Coordinates[]; x: number; y: number } | undefined;
   let ignoreClickUntil = 0;
 
-  function render(lines: Coordinates[][], start?: number, end?: number, preview = false) {
+  function render(lines: Coordinates[][], start?: number, end?: number, preview = false, rating?: RatingPreview) {
     const features: Feature<LineString | GeoPoint>[] = [];
     for (const points of lines) {
       if (points.length >= 2) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: points },
-        properties: preview ? { part: 'preview' } : {} });
+        properties: preview ? { part: 'preview' } : rating ? { part: 'rating-road' } : {} });
       else if (points.length) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: points[0] }, properties: {} });
     }
     if (start !== undefined) {
-      const path = positionRoadLines(lines);
+      const path = rating?.path ?? positionRoadLines(lines);
       if (end !== undefined) {
         for (const coordinates of path.section(start, end)) {
           features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates },
-            properties: { part: 'stretch' } });
+            properties: rating ? { part: 'rating-range', ratingColor: rating.color } : { part: 'stretch' } });
         }
       }
-      for (const [index, fraction] of (end === undefined ? [start] : [start, end]).entries()) {
-        features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: path.pointAt(fraction, index === 1) },
-          properties: { part: 'stretch' } });
+      if (!rating) {
+        for (const [index, fraction] of (end === undefined ? [start] : [start, end]).entries()) {
+          features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: path.pointAt(fraction, index === 1) },
+            properties: { part: 'stretch' } });
+        }
       }
     }
     map.getSource<GeoJSONSource>(sourceId)?.setData({ type: 'FeatureCollection', features });
@@ -138,10 +158,11 @@ export function initRoadDrawing(
   canvas.addEventListener('lostpointercapture', cancelStroke);
 
   return {
-    show(lines: Coordinates[][], next: DrawingMode | 'preview', selected?: number, start?: number, end?: number) {
+    show(lines: Coordinates[][], next: DrawingMode | 'preview', selected?: number, start?: number, end?: number,
+      rating?: RatingPreview) {
       setMode(next === 'preview' ? 'view' : next);
       line = lines[0] ?? [];
-      render(lines, start, end, next === 'preview');
+      render(lines, start, end, next === 'preview', rating);
       markers.forEach(marker => marker.remove());
       markers = [];
       if (mode !== 'points') return;

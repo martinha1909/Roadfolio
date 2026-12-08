@@ -3,7 +3,11 @@ import { isCoordinates, positionLine, positionRoadLines } from '../src/geography
 import { addedRoadId, hasDetails, isRoadEdits, isRoadLine, roadLines } from '../src/road.ts';
 import { createMappedLookup } from './mapped-roads.mjs';
 import { openRoadStore } from './road-store.mjs';
-import { namedRoadQuery } from '../src/road-search.ts';
+import { namedRoadQuery, numberedHighwayQuery } from '../src/road-search.ts';
+import {
+  applyRating, isValidRatingRange, maxRatingNoteLength, ratingLevels, ratingRangeEpsilon, ratingRoadPieces,
+  reverseRange, sameLine,
+} from '../src/road-rating.ts';
 
 const mappedRoadId = /^mapped-([1-9][0-9]{0,14})$/;
 const identityId = /^mapped-(?:road|route)-[1-9][0-9]{0,14}$/;
@@ -79,6 +83,32 @@ function withLegacyEdits(road, store) {
   return inherited.length || stretches.length ? { ...road, inherited, stretches } : road;
 }
 
+function ratingChanges(road, edit, saved) {
+  const current = new Map(saved.map(piece => [piece.key, piece]));
+  const changes = [];
+  for (const { piece, from, to, reversed } of ratingRoadPieces(road)) {
+    const previous = current.get(piece.key);
+    const changed = previous && !sameLine(previous.line, piece.line);
+    if (edit.clearOldGeometry) {
+      if (changed) changes.push({ ...piece, ratings: [] });
+      continue;
+    }
+    const start = Math.max(edit.range.from, from);
+    const end = Math.min(edit.range.to, to);
+    if (end - start <= ratingRangeEpsilon) continue;
+    if (changed) throw new RequestError(409, 'This stretch has ratings on an older road line. Review them before saving.');
+    const local = { from: (start - from) / (to - from), to: (end - from) / (to - from) };
+    const range = reversed ? reverseRange(local) : local;
+    const ratings = applyRating(previous?.ratings ?? [], range, edit.value);
+    if (JSON.stringify(ratings) !== JSON.stringify(previous?.ratings ?? [])) {
+      const updated = { ...piece, ratings };
+      changes.push(updated);
+      current.set(piece.key, updated);
+    }
+  }
+  return changes;
+}
+
 export function roadApi() {
   function register(server) {
     const databasePath = resolve(process.env.ROADFOLIO_ATLAS_DB ?? 'exploration-data/roads.sqlite');
@@ -86,12 +116,60 @@ export function roadApi() {
     let store;
     server.httpServer?.once('close', () => store?.close());
 
+    async function getRoad(id, point) {
+      const saved = store.get(id);
+      if (saved) return saved;
+      const wayId = Number(mappedRoadId.exec(id)?.[1]);
+      if (wayId || identityId.test(id)) {
+        const road = await (wayId ? mapped.byId(wayId, point) : mapped.byIdentity(id, point)).catch(() => {
+          throw new RequestError(502, 'The default road data could not be loaded. Try again.');
+        });
+        if (road) return withLegacyEdits(road, store);
+      }
+      throw new RequestError(404, 'This road could not be found.');
+    }
+
+    async function editRatings(request) {
+      const edit = await readEdit(request, ['version', 'id', 'roadVersion', 'sourceRevision', 'point',
+        'range', 'value', 'clearOldGeometry']);
+      const { id, point, roadVersion, sourceRevision, range, value, clearOldGeometry } = edit;
+      if (typeof id !== 'string' || ![addedRoadId, mappedRoadId, identityId].some(pattern => pattern.test(id))
+          || !isCoordinates(point) || !Number.isSafeInteger(roadVersion) || roadVersion < 0
+          || (sourceRevision !== undefined && typeof sourceRevision !== 'string')
+          || (clearOldGeometry === true ? range !== undefined || value !== undefined
+            : clearOldGeometry !== undefined || !range || (value !== null && (!value || !Object.hasOwn(ratingLevels, value.level)
+                || typeof value.note !== 'string' || value.note.length > maxRatingNoteLength)))) {
+        throw new RequestError(400, 'Choose a road, a continuous stretch and a valid rating.');
+      }
+      const road = await getRoad(id, point);
+      const updated = store.updateRatings(edit.version, pieces => {
+        const current = store.get(id);
+        if ((!current && road.version !== 0) || (current?.version ?? road.version) !== roadVersion
+            || (road.kind === 'mapped' && (current ?? road).sourceRevision !== sourceRevision)) {
+          throw new RequestError(409, 'The road changed. Reopen it to check the stretch.');
+        }
+        if (!clearOldGeometry && !isValidRatingRange(range, positionRoadLines(roadLines(current ?? road)))) {
+          throw new RequestError(400, 'Choose endpoints on a continuous part of the road.');
+        }
+        return ratingChanges(current ?? road, {
+          ...edit, value: value ? { level: value.level, note: value.note.trim() } : value,
+        }, pieces);
+      });
+      if (!updated) throw new RequestError(409, 'Ratings changed on another device. Review the refreshed ratings before saving.');
+      return updated;
+    }
+
     server.middlewares.use('/api/roads', async (request, response) => {
       const url = new URL(request.url, 'http://roadfolio.local');
       const id = url.pathname.slice(1);
       const method = request.method;
       try {
         store ??= openRoadStore(databasePath);
+        if (id === 'ratings') {
+          if (method === 'GET') return reply(response, 200, store.ratings());
+          if (method === 'PUT') return reply(response, 200, await editRatings(request));
+          throw new RequestError(405, 'Unsupported rating operation.');
+        }
         if (method === 'GET') {
           const { searchParams } = url;
           if (!id) return reply(response, 200, searchParams.has('named') ? store.named() : store.list());
@@ -108,6 +186,16 @@ export function roadApi() {
             });
             return reply(response, 200, results.map(({ road, center, wayId }) => ({
               id: road.id, name: store.get(road.id)?.details.name || road.name || name, center, wayId,
+            })));
+          }
+          if (id === 'search-route') {
+            const route = numberedHighwayQuery(searchParams.get('q') ?? '');
+            if (!point || !route) throw new RequestError(400, 'Enter a highway number and province.');
+            const results = await mapped.searchNumberedRoute(route, point).catch(() => {
+              throw new RequestError(502, 'Couldn’t look up numbered highways. Try again.');
+            });
+            return reply(response, 200, results.map(result => ({
+              ...result, detail: route.detail, countryCode: route.countryCode,
             })));
           }
           if (id === 'nearby' || id === 'resolve' || id === 'identify') {
@@ -143,16 +231,7 @@ export function roadApi() {
             });
             return reply(response, 200, roads.map(road => store.get(road.id) ?? road));
           }
-          const saved = store.get(id);
-          if (saved) return reply(response, 200, saved);
-          const wayId = Number(mappedRoadId.exec(id)?.[1]);
-          if (wayId || identityId.test(id)) {
-            const road = await (wayId ? mapped.byId(wayId, point) : mapped.byIdentity(id, point)).catch(() => {
-              throw new RequestError(502, 'The default road data could not be loaded. Try again.');
-            });
-            if (road) return reply(response, 200, withLegacyEdits(road, store));
-          }
-          throw new RequestError(404, 'This road could not be found.');
+          return reply(response, 200, await getRoad(id, point));
         }
 
         const added = addedRoadId.test(id);

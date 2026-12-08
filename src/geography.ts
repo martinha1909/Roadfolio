@@ -15,6 +15,11 @@ export function geographicDistance(a: Coordinates, b: Coordinates): number {
   return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
+export function isContinuousRoadLine(lines: Coordinates[][]): boolean {
+  return lines.length > 0 && lines.every((line, index) =>
+    index === 0 || geographicDistance(lines[index - 1].at(-1)!, line[0]) <= 1);
+}
+
 function interpolate(a: Coordinates, b: Coordinates, fraction: number): Coordinates {
   const longitude = a[0] + (((b[0] - a[0] + 540) % 360) - 180) * fraction;
   return [((longitude + 540) % 360) - 180, a[1] + (b[1] - a[1]) * fraction];

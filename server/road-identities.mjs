@@ -331,10 +331,31 @@ way(bn.ends)["highway"][!"name"][!"ref"](if:length()<500);); out ${output} 1201;
     return remember(key, [...matches.values()]);
   }
 
+  async function searchNumberedRoute({ networks, ref }, point) {
+    const key = `numbered-${networks.join(',')}-${ref}`;
+    let matches = cached(key);
+    if (!matches) {
+      const selectors = networks.map(network =>
+        `rel["type"="route"]["route"="road"]["network"=${JSON.stringify(network)}]["ref"=${JSON.stringify(ref)}];`);
+      const elements = await loadWays(`(${selectors.join('')}); out center 20;`, point);
+      matches = elements.flatMap(route => {
+        const center = [route.center?.lon, route.center?.lat];
+        if (route.type !== 'relation' || !Number.isSafeInteger(route.id) || route.id < 1
+            || !networks.includes(route.tags?.network) || route.tags.ref !== ref
+            || !isCoordinates(center)) return [];
+        const wayId = route.members?.find(routeMember)?.ref;
+        if (!Number.isSafeInteger(wayId) || wayId < 1) return [];
+        return [{ id: `mapped-route-${route.id}`, name: routeName(route), center, wayId }];
+      });
+      remember(key, matches);
+    }
+    return [...matches].sort((a, b) => geographicDistance(point, a.center) - geographicDistance(point, b.center)).slice(0, 5);
+  }
+
   return {
     resolve,
     identify: (wayIds, point, query) => resolve(wayIds, point, query, true),
-    searchName,
+    searchName, searchNumberedRoute,
     async byIdentity(id, point) {
       const existing = cached(id);
       if (existing) return existing;

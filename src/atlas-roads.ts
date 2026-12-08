@@ -1,16 +1,24 @@
 import type { LineString } from 'geojson';
 import type { ExpressionSpecification, GeoJSONSource, Map } from 'maplibre-gl';
 import {
-  hasDetails, requiresSpecializedVehicle, roadClassForHighway, roadSections, roadWayIds, type Road, type RoadClass, type Surface,
+  hasDetails, requiresSpecializedVehicle, roadClassForHighway, roadSections, roadWayIds,
+  type Road, type RoadClass, type RoadDetails, type Surface,
 } from './road';
 
 import { roadLabelPaint } from './map-labels';
-import { roadClassVisibility, roadColor, roadMarkingPaint, roadMarkings, roadOpacity, roadWidth } from './road-style';
+import {
+  ratingLevels, ratingRangeEpsilon, ratingRoadPieces, reverseRange, sameLine, type RatingPiece, type RoadRange,
+} from './road-rating';
+import { positionLine } from './geography';
+import { explorationRoad, roadClassVisibility, roadColor, roadMarkingPaint, roadMarkings, roadOpacity, roadWidth } from './road-style';
 
 const sourceId = 'roadfolio-atlas-roads';
 const casingId = 'roadfolio-atlas-road-casing';
 const lineId = 'roadfolio-atlas-road-line';
 const labelId = 'roadfolio-atlas-road-label';
+const ratingSourceId = 'roadfolio-road-ratings';
+const ratingLineId = 'roadfolio-rating-line';
+const ratingCasingId = 'roadfolio-rating-casing';
 const markings = Object.keys(roadMarkings) as (keyof typeof roadMarkings)[];
 const atlasRoadClass: ExpressionSpecification = ['get', 'roadClass'];
 const visibleRoadClass = roadClassVisibility(atlasRoadClass);
@@ -18,6 +26,7 @@ const roadLineOpacity = roadOpacity(atlasRoadClass);
 
 export function initAtlasRoadLayers(map: Map) {
   map.addSource(sourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addSource(ratingSourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   const before = map.getStyle().layers.find(layer => layer.type === 'symbol' && layer['source-layer'] === 'transportation_name')?.id;
   const lineLayout = { 'line-cap': 'round', 'line-join': 'round' } as const;
   for (const [id, part] of [[casingId, 'casing'], [lineId, 'line']] as const) {
@@ -27,6 +36,17 @@ export function initAtlasRoadLayers(map: Map) {
       paint: {
         'line-color': roadColor(part),
         'line-width': roadWidth(part, atlasRoadClass),
+        'line-opacity': roadLineOpacity,
+      },
+    }, before);
+  }
+  for (const [id, part] of [[ratingCasingId, 'casing'], [ratingLineId, 'line']] as const) {
+    map.addLayer({
+      id, type: 'line', source: ratingSourceId, layout: { ...lineLayout, 'line-cap': 'butt', visibility: 'none' },
+      filter: visibleRoadClass,
+      paint: {
+        'line-color': ['get', part === 'line' ? 'color' : 'casing'],
+        'line-width': roadWidth(part, atlasRoadClass, part === 'line' ? 1.24 : 1.38),
         'line-opacity': roadLineOpacity,
       },
     }, before);
@@ -52,6 +72,8 @@ export function initAtlasRoadLayers(map: Map) {
   });
 
   let visible: (ReturnType<typeof roadSections>[number] & { roadId: string })[] = [];
+  let displayedRoads: readonly Road[] = [];
+  let ratings: readonly RatingPiece[] = [];
   const inferredClasses = new globalThis.Map<number, RoadClass>();
   let unresolvedWays: number[] = [];
 
@@ -89,28 +111,92 @@ export function initAtlasRoadLayers(map: Map) {
     map.getSource<GeoJSONSource>(sourceId)?.setData({ type: 'FeatureCollection', features });
   }
 
+  function updateRatings() {
+    const saved = new globalThis.Map(ratings.map(piece => [piece.key, piece]));
+    const visibleByRoad = new globalThis.Map<string, typeof visible>();
+    for (const section of visible) {
+      const key = section.wayId === undefined ? section.roadId : `way-${section.wayId}`;
+      if (!saved.has(key)) continue;
+      const lookup = `${section.roadId}:${key}`;
+      const sections = visibleByRoad.get(lookup) ?? [];
+      sections.push(section);
+      visibleByRoad.set(lookup, sections);
+    }
+    const styles = new globalThis.Map<string, (RoadRange & { details: RoadDetails })[]>();
+    for (const road of displayedRoads) {
+      if (road.kind === 'added' ? !saved.has(road.id) : !roadWayIds(road).some(id => saved.has(`way-${id}`))) continue;
+      for (const { piece, reversed } of ratingRoadPieces(road)) {
+        const target = saved.get(piece.key);
+        const sections = visibleByRoad.get(`${road.id}:${piece.key}`);
+        if (!target || !sections || !sameLine(piece.line, target.line)) continue;
+        if (styles.has(piece.key) && road.id !== target.roadId) continue;
+        styles.set(piece.key, sections.map(({ from, to, details }) => ({
+          ...(reversed ? reverseRange({ from, to }) : { from, to }), details,
+        })));
+      }
+    }
+    const features = ratings.flatMap(piece => {
+      const path = positionLine(piece.line);
+      const stylesForPiece = styles.get(piece.key) ?? [{ from: 0, to: 1, details: piece.details }];
+      return piece.ratings.flatMap(rating => stylesForPiece.flatMap(section => {
+        const from = Math.max(rating.from, section.from);
+        const to = Math.min(rating.to, section.to);
+        if (to - from <= ratingRangeEpsilon) return [];
+        return [{
+          type: 'Feature' as const,
+          geometry: { type: 'LineString', coordinates: path.section(from, to) } satisfies LineString,
+          properties: {
+            roadId: piece.roadId,
+            roadClass: piece.roadClass ?? (piece.wayId === undefined ? 'local' : inferredClasses.get(piece.wayId) ?? 'local'),
+            level: rating.level,
+            color: ratingLevels[rating.level].color,
+            casing: ratingLevels[rating.level].casing,
+            surface: section.details.surface ?? 'unknown',
+            'no-public-access': section.details.publicAccess === 'restricted',
+            closed: section.details.closed === true,
+            'unsuitable-for-cars': requiresSpecializedVehicle(section.details),
+          },
+        }];
+      }));
+    });
+    map.getSource<GeoJSONSource>(ratingSourceId)?.setData({ type: 'FeatureCollection', features });
+  }
+
   map.on('idle', () => {
     if (inferClassesFromTiles()) updateSource();
   });
 
   function display(roads: readonly Road[]) {
     const replacedWays = new Set(roads.flatMap(road => road.kind === 'mapped' && road.pieces ? roadWayIds(road) : []));
-    visible = roads.filter(road => road.kind === 'added' || (road.pieces || !replacedWays.has(road.wayId))
-      && (hasDetails(road.details) || road.stretches.length || road.inherited?.length))
-      .flatMap(road => roadSections(road).map(section => ({ ...section, roadId: road.id })));
+    displayedRoads = roads.filter(road => road.kind === 'added' || (road.pieces || !replacedWays.has(road.wayId))
+      && (hasDetails(road.details) || road.stretches.length || road.inherited?.length));
+    visible = displayedRoads.flatMap(road => roadSections(road).map(section => ({ ...section, roadId: road.id })));
     unresolvedWays = [...new Set(visible.flatMap(({ wayId, roadClass }) =>
       wayId !== undefined && !roadClass && !inferredClasses.has(wayId) ? [wayId] : []))];
     inferClassesFromTiles();
     updateSource();
+    if (ratings.length) updateRatings();
     return [...new Set(visible.flatMap(({ wayId }) => wayId === undefined ? [] : [wayId]))];
   }
 
   function filter(surfaces: Surface[], hidden: (keyof typeof roadMarkings)[]) {
     const filter: ExpressionSpecification = ['all', visibleRoadClass, ['in', ['get', 'surface'], ['literal', surfaces]],
       ...hidden.map(key => ['!=', ['get', key], true] as ExpressionSpecification)];
-    for (const id of [casingId, lineId, labelId]) map.setFilter(id, filter);
+    for (const id of [casingId, lineId, labelId, ratingCasingId, ratingLineId]) map.setFilter(id, filter);
     for (const key of markings) map.setFilter(`${sourceId}-${key}`, ['all', filter, ['==', ['get', key], true]]);
   }
 
-  return { display, filter, lineId };
+  return {
+    display, filter, lineId, ratingLineId,
+    displayRatings(pieces: readonly RatingPiece[]) {
+      ratings = pieces;
+      updateRatings();
+    },
+    setExploration(active: boolean) {
+      map.setPaintProperty(casingId, 'line-color', active ? explorationRoad.casing : roadColor('casing'));
+      map.setPaintProperty(lineId, 'line-color', active ? explorationRoad.line : roadColor('line'));
+      for (const id of [ratingLineId, ratingCasingId]) map.setLayoutProperty(id, 'visibility', active ? 'visible' : 'none');
+      map.setPaintProperty(`${sourceId}-closed`, 'line-dasharray', roadMarkingPaint('closed', active)['line-dasharray']);
+    },
+  };
 }

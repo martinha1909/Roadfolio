@@ -4,8 +4,8 @@ import type { initAtlasRoadLayers } from './atlas-roads';
 import { positionLine, type Coordinates } from './geography';
 import { roadClassForHighway } from './road';
 import {
-  basemapRoadClass, roadClassVisibility, roadColor, roadColors as colors,
-  roadMarkingPaint, roadMarkings, roadOpacity, roadSurface, roadWidth,
+  basemapRoadClass, explorationRoad, roadClassVisibility, roadColor, roadColors as colors,
+  roadMarkingDash, roadMarkingPaint, roadMarkings, roadOpacity, roadSurface, roadWidth,
 } from './road-style';
 
 const hiddenSurfacesKey = 'roadfolio:hidden-road-surfaces';
@@ -61,23 +61,32 @@ export function initRoadFilters(
 
   const accessChoices = (Object.keys(roadMarkings) as (keyof typeof roadMarkings)[]).map(name => {
     const input = control.querySelector<HTMLInputElement>(`input[value="${name}"]`)!;
-    const { color, dash } = roadMarkings[name];
+    const { color } = roadMarkings[name];
     const sample = input.parentElement!.querySelector<HTMLElement>('.road-legend-sample')!;
     sample.style.setProperty('--road-color', color);
-    if (dash) {
-      sample.style.backgroundColor = 'transparent';
-      const [dashLength, gap] = dash.map(value => `${value * 3}px`);
-      sample.style.backgroundImage = `repeating-linear-gradient(90deg, ${color} 0 ${dashLength}, transparent ${dashLength} calc(${dashLength} + ${gap}))`;
-    }
-    return { name, input };
+    return { name, input, sample };
   });
+  function updateMarkingLegend(exploring: boolean) {
+    for (const { name, sample } of accessChoices) {
+      const dash = roadMarkingDash(name, exploring);
+      sample.style.backgroundColor = dash ? 'transparent' : '';
+      if (dash) {
+        const { color } = roadMarkings[name];
+        const [dashLength, gap] = dash.map(value => `${value * 3}px`);
+        sample.style.backgroundImage = `repeating-linear-gradient(90deg, ${color} 0 ${dashLength}, transparent ${dashLength} calc(${dashLength} + ${gap}))`;
+      } else {
+        sample.style.backgroundImage = '';
+      }
+    }
+  }
+  updateMarkingLegend(false);
   const restrictedRoads = accessChoices[0].input;
   const choices = (Object.keys(colors) as (keyof typeof colors)[]).map(name => {
     const input = control.querySelector<HTMLInputElement>(`input[value="${name}"]`)!;
     const sample = input.parentElement!.querySelector<HTMLElement>('.road-legend-sample')!;
     sample.style.setProperty('--road-color', colors[name].line);
     sample.style.setProperty('--road-casing', colors[name].casing);
-    return { name, input };
+    return { name, input, sample };
   });
 
   function updateVisibility(): void {
@@ -141,6 +150,19 @@ export function initRoadFilters(
     }
   });
   return {
+    setExploration(active: boolean) {
+      for (const id of roadLineLayers) {
+        const part = id.endsWith('_casing') ? 'casing' : 'line';
+        map.setPaintProperty(id, 'line-color', active ? explorationRoad[part] : roadColor(part));
+      }
+      atlas.setExploration(active);
+      updateMarkingLegend(active);
+      for (const { name, sample } of choices) {
+        const { line, casing } = active ? explorationRoad : colors[name];
+        sample.style.setProperty('--road-color', line);
+        sample.style.setProperty('--road-casing', casing);
+      }
+    },
     replaceMappedWays(wayIds: number[]) {
       replaced = wayIds.map(id => id * 10 + 2);
       updateVisibility();
