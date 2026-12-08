@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRoadIdentities } from '../server/road-identities.mjs';
 import { numberedRoadQuery } from '../src/road-search.ts';
-import { isValidRatingRange } from '../src/road-rating.ts';
+import { isValidRoadRange } from '../src/road-selection.ts';
 import { positionRoadLines } from '../src/geography.ts';
 import { roadLines } from '../src/road.ts';
 
@@ -43,13 +43,13 @@ test('a signed route uses one connected alignment through opposing carriageways'
   assert.deepEqual(roadLines(road), [
     [points[1], points[2]], [points[2], points[3]], [points[3], points[4]],
   ]);
-  assert.ok(isValidRatingRange({ from: 0, to: 1 }, positionRoadLines(roadLines(road))));
+  assert.ok(isValidRoadRange({ from: 0, to: 1 }, positionRoadLines(roadLines(road))));
 });
 
 test('a signed route preserves a real data gap', async () => {
   const { road } = await fixtureRoute(true);
   assert.equal(road.pieces.length, 6);
-  assert.equal(isValidRatingRange({ from: 0, to: 1 }, positionRoadLines(roadLines(road))), false);
+  assert.equal(isValidRoadRange({ from: 0, to: 1 }, positionRoadLines(roadLines(road))), false);
 });
 
 async function fixtureRoute(disconnected = false) {
@@ -103,7 +103,7 @@ test('a missing route member is recovered only from an existing matching connect
     }));
     const road = await lookup.byIdentity('mapped-route-1', points[0]);
     assert.deepEqual(road.pieces.map(piece => piece.wayId), expected);
-    assert.equal(isValidRatingRange({ from: 0, to: 1 }, positionRoadLines(roadLines(road))), expected.length === 3);
+    assert.equal(isValidRoadRange({ from: 0, to: 1 }, positionRoadLines(roadLines(road))), expected.length === 3);
   }
 });
 

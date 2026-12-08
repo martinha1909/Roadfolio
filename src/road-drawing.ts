@@ -2,7 +2,7 @@ import { Marker, type ExpressionSpecification, type GeoJSONSource, type Map, typ
 import type { Feature, Point as GeoPoint, LineString } from 'geojson';
 import { positionLine, positionRoadLines, type Coordinates } from './geography';
 import { maxRoadPoints } from './road';
-import type { RoadRange } from './road-rating';
+import type { RoadRange } from './road-selection';
 import { mapSelection } from './road-style';
 
 export type DrawingMode = 'points' | 'freehand' | 'pan' | 'stretch' | 'view';

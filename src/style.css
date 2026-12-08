@@ -554,13 +554,6 @@ input[type="checkbox"] {
   background: var(--rating-color, #818893);
 }
 
-#rating-label {
-  margin-bottom: 0.35rem;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-weight: 650;
-}
-
 #rating-options {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -810,6 +803,12 @@ input[type="checkbox"] {
   line-height: 1.25;
 }
 
+.road-editor #road-exploration-label {
+  margin: 0 0 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
 .road-editor-header {
   margin-bottom: 0.6rem;
   padding-bottom: 0.35rem;
@@ -949,6 +948,208 @@ input[type="checkbox"] {
   min-width: 0;
 }
 
+.exploration-stretch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 0.45rem;
+}
+
+.exploration-stretch .rating-scope {
+  grid-column: 1 / -1;
+  margin-bottom: 0.5rem;
+}
+
+.road-editor #edit-exploration-stretch-toggle {
+  min-height: 2.5rem;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent-strong);
+}
+
+.road-editor #edit-exploration-stretch-toggle[aria-expanded="true"] {
+  background: var(--accent-soft);
+}
+
+#drive-history {
+  margin-bottom: 0.35rem;
+}
+
+.drive-statistics {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  margin: 0.35rem 0 0.35rem;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+
+.drive-statistics div {
+  padding: 0.65rem 0.75rem;
+}
+
+.drive-statistics div + div {
+  border-inline-start: 1px solid var(--divider);
+}
+
+.drive-statistics dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 630;
+}
+
+.drive-statistics dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.1875rem;
+  font-weight: 730;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-history-heading,
+.exploration-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  min-height: 2rem;
+}
+
+.exploration-section-heading h3 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 675;
+}
+
+.drive-history-heading button,
+.drive-row-actions button {
+  white-space: nowrap;
+}
+
+.road-editor :is(#drive-history-toggle, .exploration-section-heading button) {
+  padding-inline: 0.35rem;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent-strong);
+}
+
+#drive-history-toggle::before {
+  display: inline-block;
+  width: 0.36rem;
+  height: 0.36rem;
+  margin-inline-end: 0.55rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-0.08rem) rotate(-45deg);
+  content: '';
+}
+
+#drive-history-toggle[aria-expanded="true"]::before {
+  transform: translateY(-0.18rem) rotate(45deg);
+}
+
+#road-rating,
+#road-rating-note {
+  padding-bottom: 0.3rem;
+  border-top: 1px solid var(--divider);
+}
+
+.road-editor #rating-current {
+  margin: 0 0 0.5rem;
+  color: inherit;
+  font-weight: 620;
+}
+
+.road-editor #rating-note-text {
+  margin-top: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#rating-edit-fields > .road-editor-actions,
+#rating-note-fields > .road-editor-actions {
+  margin-block: 0.45rem 0.25rem;
+}
+
+#rating-save,
+#rating-note-save {
+  flex: 1;
+}
+
+#drive-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#drive-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.15rem 0.35rem;
+  border-top: 1px solid var(--divider);
+  font-size: 0.8125rem;
+}
+
+#drive-list :is(time, strong) {
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+}
+
+#drive-list small {
+  display: block;
+  color: var(--muted);
+}
+
+.drive-row-actions {
+  display: flex;
+  gap: 0.1rem;
+}
+
+.road-editor .drive-row-actions button {
+  border-color: transparent;
+  background: transparent;
+}
+
+.drive-date-form {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.35rem;
+  margin-block: 0.35rem;
+}
+
+.drive-date-form label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.drive-month-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.drive-date-form :is(input[type="number"], select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--tap-target);
+  padding: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.drive-date-form .drive-unknown {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+}
+
 .rating-scope {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -976,31 +1177,12 @@ input[type="checkbox"] {
   font-variant-numeric: tabular-nums;
 }
 
-.rating-footer {
-  padding-block: 0.4rem 0.15rem;
-}
-
-#rating-save {
-  width: 100%;
-}
-
 .road-editor .rating-remove-actions button {
   min-height: 2rem;
   padding-block: 0.25rem;
   border-color: transparent;
   background: transparent;
   color: var(--muted);
-}
-
-.rating-note {
-  margin-top: 0.55rem;
-  font-size: 0.8125rem;
-}
-
-.rating-note summary {
-  width: fit-content;
-  padding-block: 0.35rem;
-  cursor: pointer;
 }
 
 .road-editor textarea {
@@ -1018,14 +1200,14 @@ input[type="checkbox"] {
   margin-inline-start: auto;
 }
 
-.road-editor :is(#road-finish-shape, #road-save, #rating-save, #rating-done-splitting, #personal-place-save, #road-edit-choice:not(:disabled)),
+.road-editor :is(#road-finish-shape, #road-save, #rating-save, #rating-note-save, #drive-save, #rating-done-splitting, #personal-place-save, #road-edit-choice:not(:disabled)),
 .map-status button {
   border-color: var(--accent);
   background: var(--accent);
   color: #fff;
 }
 
-.road-editor :is(#road-finish-shape, #road-save, #rating-save, #rating-done-splitting, #personal-place-save, #road-edit-choice):hover:not(:disabled),
+.road-editor :is(#road-finish-shape, #road-save, #rating-save, #rating-note-save, #drive-save, #rating-done-splitting, #personal-place-save, #road-edit-choice):hover:not(:disabled),
 .map-status button:hover {
   border-color: var(--accent-strong);
   background: var(--accent-strong);
@@ -1389,9 +1571,11 @@ input[type="checkbox"] {
   .rating-body {
     min-height: 0;
     padding: 2px;
+    padding-inline-end: 0.45rem;
     margin: -2px;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-width: thin;
   }
 
   #road-details > .road-editor-actions:last-child {

@@ -7,8 +7,9 @@ import {
 
 import { roadLabelPaint } from './map-labels';
 import {
-  ratingLevels, ratingRangeEpsilon, ratingRoadPieces, reverseRange, sameLine, type RatingLevel, type RatingPiece, type RoadRange,
+  ratingLevels, ratingRoadPieces, type RatingLevel, type RatingPiece,
 } from './road-rating';
+import { roadRangeEpsilon, reverseRange, sameLine, type RoadRange } from './road-selection';
 import { positionLine } from './geography';
 import { splitAtRoadJunctions } from './rated-road-geometry';
 import {
@@ -150,7 +151,7 @@ export function initAtlasRoadLayers(map: Map) {
       return piece.ratings.flatMap(rating => stylesForPiece.flatMap(section => {
         const from = Math.max(rating.from, section.from);
         const to = Math.min(rating.to, section.to);
-        if (to - from <= ratingRangeEpsilon) return [];
+        if (to - from <= roadRangeEpsilon) return [];
         return [{
           line: path.section(from, to),
           properties: {

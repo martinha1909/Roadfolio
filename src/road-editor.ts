@@ -4,7 +4,7 @@ import type { initAtlasRoadLayers } from './atlas-roads';
 import { geographicDistance, isContinuousRoadLine, positionLine, positionRoadLines, type Coordinates } from './geography';
 import { initRoadDrawing, snapRoadEndpoint, type DrawingMode } from './road-drawing';
 import type { initRoadFilters } from './road-filters';
-import { initRoadRatingEditor } from './road-rating-editor';
+import { initRoadExploration } from './road-exploration';
 import { setRoadHighlight } from './road-highlight';
 import {
   hasDetails, isRoadLine, maxRoadStretches, requiresSpecializedVehicle, roadLines, roadWayIds, wholeRoadDetails,
@@ -52,7 +52,7 @@ export function initRoadEditor(
   const controls = get<HTMLFieldSetElement>('road-editor-controls');
   const mapControls = get('map-controls');
   const ratingsStatus = get('ratings-status');
-  const ratingForm = get('road-rating');
+  const explorationPanel = get('road-exploration');
   const addRoad = get<HTMLButtonElement>('add-road');
   const close = get<HTMLButtonElement>('road-close');
   const done = get<HTMLButtonElement>('road-finish-shape');
@@ -91,7 +91,7 @@ export function initRoadEditor(
     selectedPoint = index;
     get('road-remove-point').hidden = false;
   }, message);
-  const ratingEditor = initRoadRatingEditor(panel, map, { display: atlas.displayRatings, redraw, message, run, finish });
+  const exploration = initRoadExploration(panel, map, { display: atlas.displayRatings, redraw, message, run });
 
   async function setExploration(active: boolean) {
     if (active === exploring) return;
@@ -104,7 +104,7 @@ export function initRoadEditor(
     ratingsStatus.textContent = 'Loading ratings…';
     ratingsStatus.hidden = false;
     try {
-      await ratingEditor.load();
+      await exploration.load();
       if (request === ratingsRequest) ratingsStatus.hidden = true;
     } catch (error) {
       if (request === ratingsRequest) ratingsStatus.textContent = error instanceof Error ? error.message : 'Ratings are unavailable.';
@@ -156,10 +156,10 @@ export function initRoadEditor(
   }
 
   function redraw() {
-    ratingEditor.syncHandles(mode === 'rating');
+    exploration.syncHandles(mode === 'rating');
     if (mode === 'rating' && draft) {
-      const { from, to, lines, ...rating } = ratingEditor.preview;
-      drawing.show(lines, ratingEditor.selecting ? 'stretch' : 'view', undefined, from, to, rating);
+      const { from, to, lines, ...rating } = exploration.preview;
+      drawing.show(lines, exploration.selecting ? 'stretch' : 'view', undefined, from, to, rating);
       return;
     }
     const stretch = draft?.stretches[stretchIndex];
@@ -167,7 +167,7 @@ export function initRoadEditor(
     const road = (mode === 'pick' ? previewCandidate ?? selectedCandidate : undefined) ?? draft;
     const drawingMode = mode === 'pick' ? (previewCandidate ? 'preview' : 'view') : mode === 'rating' ? 'view' : mode;
     const lines = !road ? [] : exploring && mode === 'pick' && candidates
-      ? ratingEditor.previewRoadSelection(road, candidates.point) : roadLines(road);
+      ? exploration.previewRoadSelection(road, candidates.point) : roadLines(road);
     drawing.show(lines, drawingMode, selectedPoint,
       mode === 'stretch' ? start : showStretch ? stretch.from : undefined,
       showStretch ? stretch.to : undefined);
@@ -183,13 +183,13 @@ export function initRoadEditor(
     panel.dataset.mode = shape ? 'drawing' : mode;
     if (!panel.hidden) {
       get('road-editor-title').textContent = mode === 'pick' ? 'Choose a road'
-        : mode === 'rating' ? wholeRoadDetails(draft!).name || 'Rate road'
+        : mode === 'rating' ? wholeRoadDetails(draft!).name || 'Unnamed road'
         : draft?.kind === 'mapped' ? 'Edit road' : draft?.version ? 'Edit added road' : 'Add road';
     }
     get('road-shape-tools').hidden = !shape;
     done.hidden = !shape;
     form.hidden = !detailsVisible;
-    ratingForm.hidden = mode !== 'rating';
+    explorationPanel.hidden = get('road-exploration-label').hidden = mode !== 'rating';
     get('road-retry').hidden = loaded;
     get('road-cancel-stretch').hidden = mode !== 'stretch';
     get('road-edit-shape').hidden = draft?.kind !== 'added';
@@ -202,7 +202,7 @@ export function initRoadEditor(
     for (const value of ['points', 'freehand', 'pan'] as const) {
       get(`road-${value}`).setAttribute('aria-pressed', String(mode === value));
     }
-    editChoice.textContent = exploring ? 'Rate selected road' : 'Edit selected road';
+    editChoice.textContent = exploring ? 'Explore selected road' : 'Edit selected road';
     const instructions = mode === 'pick' && candidates && candidates.roads.length > 1 ? 'Preview the roads and choose one.'
       : mode === 'points' ? 'Tap to add points. Drag a blue point to move it.'
       : mode === 'freehand' ? 'Drag along the road. Choose Pan map to move the map between strokes.'
@@ -255,7 +255,7 @@ export function initRoadEditor(
   }
 
   function openRoad(road: Road, point?: Coordinates) {
-    ratingEditor.close();
+    exploration.close();
     draft = structuredClone(road);
     startingState = JSON.stringify(draft);
     stretchIndex = -1;
@@ -266,7 +266,7 @@ export function initRoadEditor(
     undo.length = 0;
     if (exploring && point) {
       setRoadHighlight(map);
-      ratingEditor.open(road, point);
+      exploration.open(road, point);
       changeMode('rating');
       return;
     }
@@ -275,17 +275,17 @@ export function initRoadEditor(
   }
 
   function confirmDiscardChanges(): boolean {
-    if (ratingEditor.editing) return !ratingEditor.dirty || window.confirm('Discard unsaved rating changes?');
+    if (exploration.editing) return !exploration.dirty || window.confirm('Discard unsaved exploration changes?');
     return !draft || JSON.stringify(draft) === startingState || window.confirm('Discard unsaved road changes?');
   }
 
   function dismissPicker() {
     candidates = undefined;
-    changeMode(ratingEditor.editing ? 'rating' : 'view');
+    changeMode(exploration.editing ? 'rating' : 'view');
   }
 
   function finish() {
-    ratingEditor.close();
+    exploration.close();
     draft = undefined;
     dismissPicker();
   }
@@ -516,7 +516,7 @@ export function initRoadEditor(
     if (event.defaultPrevented || busy || loadingRatings) return;
     if (mode === 'points') return drawing.addPoint(event);
     if (mode === 'stretch') return selectEndpoint(event);
-    if (mode === 'rating' && ratingEditor.handleMapClick(event)) return;
+    if (mode === 'rating' && exploration.handleMapClick(event)) return;
     if (mode === 'freehand' || mode === 'pan') return;
     const { x, y } = event.point;
     const area: [[number, number], [number, number]] = [[x - 8, y - 8], [x + 8, y + 8]];

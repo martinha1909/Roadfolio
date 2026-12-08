@@ -1,20 +1,24 @@
 import { Marker, type Map as MapLibreMap, type MapMouseEvent } from 'maplibre-gl';
 import { atlasClient, AtlasRequestError } from './atlas-client';
-import { dividedRoadRating, type RatingSplit } from './divided-road-rating';
+import { dividedRoadSections, type RoadSplit } from './divided-road';
+import { initDriveHistory } from './drive-history-editor';
 import { positionRoadLines, type Coordinates } from './geography';
 import { snapRoadEndpoint } from './road-drawing';
 import {
-  isValidRatingRange, isValidRatingSelection, maxRatingNoteLength, minimumStretchLength, overlaps, ratingLevels, ratingRangeEpsilon,
-  ratingRangesOnRoad, ratingRoadPieces, ratingSectionAt, ratingSplitSections, sameLine, uniformRating, uniformSectionRating,
-  wholeRoadRange, type AtlasRatings, type RatingChange, type RatingEdit, type RatingLevel, type RatingPiece,
-  type RatingSection, type RatingSelection, type RoadRange,
+  maxRatingNoteLength, ratingLevels, ratingRangesOnRoad, ratingRoadPieces, uniformRating, uniformSectionRating,
+  type AtlasRatings, type RatingChange, type RatingEdit, type RatingLevel, type RatingPiece, type RatingValue,
 } from './road-rating';
+import {
+  isValidRoadRange, isValidRoadSelection, minimumStretchLength, overlaps, roadRangeEpsilon, roadSectionAt, roadSplitSections,
+  sameLine, wholeRoadRange, type RoadReference, type RoadSection, type RoadSelection, type RoadRange,
+} from './road-selection';
 import { roadLines, type Road } from './road';
 
 type Handle = 'start' | 'end';
-type RatingScope = 'whole' | 'stretch' | 'split';
+type SelectionScope = 'whole' | 'stretch' | 'split';
+type ExplorationEdit = 'rating' | 'notes';
 
-export function initRoadRatingEditor(
+export function initRoadExploration(
   panel: HTMLElement,
   map: MapLibreMap,
   callbacks: {
@@ -22,47 +26,70 @@ export function initRoadRatingEditor(
     redraw: () => void;
     message: (text: string) => void;
     run: (action: () => Promise<void>) => Promise<void>;
-    finish: () => void;
   },
 ) {
   const form = panel.querySelector<HTMLFormElement>('#road-rating')!;
-  const fields = form.querySelector<HTMLElement>('#road-rating-fields')!;
-  const sectionFields = form.querySelector<HTMLElement>('#rating-section-fields')!;
-  const wholeButton = form.querySelector<HTMLButtonElement>('#rate-whole')!;
-  const stretchButton = form.querySelector<HTMLButtonElement>('#rate-stretch')!;
-  const splitButton = form.querySelector<HTMLButtonElement>('#rate-split')!;
-  const undoSplit = form.querySelector<HTMLButtonElement>('#rating-undo-split')!;
-  const doneSplitting = form.querySelector<HTMLButtonElement>('#rating-done-splitting')!;
-  const extent = form.querySelector<HTMLElement>('#rate-extent')!;
-  const cancel = form.querySelector<HTMLButtonElement>('#rate-cancel')!;
-  const options = form.querySelector<HTMLElement>('#rating-options')!;
-  const note = form.querySelector<HTMLTextAreaElement>('#rating-note')!;
-  const noteSection = form.querySelector<HTMLDetailsElement>('#rating-note-section')!;
-  const save = form.querySelector<HTMLButtonElement>('#rating-save')!;
-  const remove = form.querySelector<HTMLButtonElement>('#rating-remove')!;
-  const clearOld = form.querySelector<HTMLButtonElement>('#rating-remove-old')!;
+  const noteForm = panel.querySelector<HTMLFormElement>('#road-rating-note')!;
+  const fields = panel.querySelector<HTMLElement>('#road-rating-fields')!;
+  const sectionFields = panel.querySelector<HTMLElement>('#rating-section-fields')!;
+  const tools = panel.querySelector<HTMLElement>('#edit-exploration-stretch')!;
+  const toolsToggle = panel.querySelector<HTMLElement>('#edit-exploration-stretch-toggle')!;
+  const wholeButton = panel.querySelector<HTMLButtonElement>('#rate-whole')!;
+  const stretchButton = panel.querySelector<HTMLButtonElement>('#rate-stretch')!;
+  const splitButton = panel.querySelector<HTMLButtonElement>('#rate-split')!;
+  const undoSplit = panel.querySelector<HTMLButtonElement>('#rating-undo-split')!;
+  const doneSplitting = panel.querySelector<HTMLButtonElement>('#rating-done-splitting')!;
+  const extent = panel.querySelector<HTMLElement>('#rate-extent')!;
+  const cancel = panel.querySelector<HTMLButtonElement>('#rate-cancel')!;
+  const options = panel.querySelector<HTMLElement>('#rating-options')!;
+  const ratingStatus = panel.querySelector<HTMLElement>('#rating-status')!;
+  const ratingCurrent = panel.querySelector<HTMLElement>('#rating-current')!;
+  const ratingCurrentName = panel.querySelector<HTMLElement>('#rating-current-name')!;
+  const ratingFields = panel.querySelector<HTMLElement>('#rating-edit-fields')!;
+  const ratingEdit = panel.querySelector<HTMLButtonElement>('#rating-edit')!;
+  const ratingCancel = panel.querySelector<HTMLButtonElement>('#rating-cancel')!;
+  const note = panel.querySelector<HTMLTextAreaElement>('#rating-note')!;
+  const noteFields = panel.querySelector<HTMLElement>('#rating-note-fields')!;
+  const noteText = panel.querySelector<HTMLElement>('#rating-note-text')!;
+  const noteEdit = panel.querySelector<HTMLButtonElement>('#rating-note-edit')!;
+  const noteCancel = panel.querySelector<HTMLButtonElement>('#rating-note-cancel')!;
+  const noteSave = panel.querySelector<HTMLButtonElement>('#rating-note-save')!;
+  const save = panel.querySelector<HTMLButtonElement>('#rating-save')!;
+  const remove = panel.querySelector<HTMLButtonElement>('#rating-remove')!;
+  const clearOld = panel.querySelector<HTMLButtonElement>('#rating-remove-old')!;
   note.maxLength = maxRatingNoteLength;
   const distance = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
   let snapshot: AtlasRatings | undefined;
   let pieces = new Map<string, RatingPiece>();
-  let draft: { road: Road; point: Coordinates; path: ReturnType<typeof positionRoadLines>;
-    divided: ReturnType<typeof dividedRoadRating> } | undefined;
-  let range: RatingSection = wholeRoadRange;
+  let draft: { road: Road; reference: RoadReference; path: ReturnType<typeof positionRoadLines>;
+    divided: ReturnType<typeof dividedRoadSections> } | undefined;
+  let range: RoadSection = wholeRoadRange;
   let limits: RoadRange = wholeRoadRange;
-  let startingValues = '';
+  let editor: ExplorationEdit | undefined;
+  let saved: RatingValue | undefined;
+  let savedLevel: RatingLevel | undefined;
   let picking: 'endpoints' | 'splits' | undefined;
-  let scope: RatingScope = 'whole';
+  let scope: SelectionScope = 'whole';
   let sectionSelected = false;
-  let splits: RatingSplit[] = [];
+  let splits: RoadSplit[] = [];
   let splitStart = 0;
-  let sections: RatingSection[] = [];
+  let sections: RoadSection[] = [];
   let reversed = false;
   let first: number | undefined;
   let level: RatingLevel | undefined;
+  let stretchEdited = false;
   const handles = new Map<Handle, Marker>();
   let dragging: Handle | undefined;
   let previewFrame: number | undefined;
+  const history = initDriveHistory(panel, callbacks.run, callbacks.message, () => {
+    if (draft && !stretchEdited && !editor && !history.editing) {
+      selectInitialStretch(draft.road, draft.reference.point, history.records.flatMap(drive => drive.ranges));
+    }
+  }, () => {
+    showStretchTools(false);
+    callbacks.redraw();
+  });
 
   for (const name of Object.keys(ratingLevels) as RatingLevel[]) {
     const { label, color } = ratingLevels[name];
@@ -100,11 +127,16 @@ export function initRoadRatingEditor(
     }) : [];
   }
 
-  function formValues() {
-    return JSON.stringify([level, note.value, selection()]);
+  function ratingDirty() {
+    if (editor === 'rating') return level !== savedLevel;
+    return editor === 'notes' && note.value !== (saved?.note ?? '');
   }
 
-  function selection(): RatingSelection {
+  function dirty() {
+    return ratingDirty() || history.dirty;
+  }
+
+  function selection(): RoadSelection {
     if (scope === 'whole') return { wholeRoad: true };
     const { from, to, paired } = range;
     return paired ? { ranges: [{ from, to }, paired] } : { range: { from, to } };
@@ -128,10 +160,17 @@ export function initRoadRatingEditor(
     const rated = ranges.some(intersects);
     const changed = changedPieces();
     const conflict = scope === 'whole' ? changed.length > 0 : changed.some(intersects);
-    const valid = hasSelection && isValidRatingSelection(selection(), draft.path);
+    const valid = hasSelection && isValidRoadSelection(selection(), draft.path);
+    const mixed = scope === 'whole' && ranges.length > 0 && !uniformRating(ranges);
+    saved = hasSelection ? uniformSectionRating(ranges, range) : undefined;
+    savedLevel = saved?.level ?? (rated && hasSelection
+      ? uniformSectionRating(ranges, range, (a, b) => a.level === b.level)?.level : undefined);
+    const editingRating = editor === 'rating';
+    const editingNotes = editor === 'notes';
+    if (!editingRating) level = savedLevel;
+    const canSave = !!snapshot && valid && !mixed && !conflict && !dragging;
     fields.hidden = Boolean(picking);
     sectionFields.hidden = !hasSelection;
-    save.parentElement!.hidden = !hasSelection;
     cancel.hidden = !picking;
     cancel.textContent = picking === 'splits' ? 'Cancel' : 'Cancel endpoint selection';
     undoSplit.hidden = picking === 'splits' ? splits.length === splitStart
@@ -139,19 +178,37 @@ export function initRoadRatingEditor(
     doneSplitting.hidden = picking !== 'splits';
     doneSplitting.disabled = splits.length === splitStart;
     wholeButton.setAttribute('aria-pressed', String(scope === 'whole'));
-    wholeButton.disabled = ranges.length > 0 && !uniformRating(ranges);
-    wholeButton.title = wholeButton.disabled ? 'Remove section ratings to select the whole road.' : '';
     stretchButton.setAttribute('aria-pressed', String(scope === 'stretch'));
     splitButton.setAttribute('aria-pressed', String(scope === 'split'));
-    extent.textContent = !snapshot ? 'Ratings are unavailable. Reopen Personal exploration to retry.'
+    extent.textContent = hasSelection ? lengthLabel() : 'Tap a section on the map.';
+    ratingStatus.textContent = !snapshot ? 'Ratings are unavailable. Reopen Personal exploration to retry.'
       : conflict ? 'Road geometry changed. Earlier ratings are displayed on the old line.'
-      : !valid ? scope === 'whole' ? 'This road has no ratable geometry.' : 'Choose a continuous stretch of this road.'
-        : lengthLabel();
-    remove.hidden = !rated;
-    remove.disabled = !snapshot || conflict || !valid;
+      : mixed ? 'This road has separate ratings. Choose a stretch to edit its rating.'
+        : !valid ? 'Choose a continuous road stretch.' : '';
+    ratingStatus.hidden = !ratingStatus.textContent;
+    const rating = level ? ratingLevels[level] : undefined;
+    ratingCurrent.style.setProperty('--rating-color', rating?.color ?? '');
+    ratingCurrentName.textContent = rating?.label ?? (rated ? 'Mixed' : 'Unrated');
+    ratingFields.hidden = !editingRating;
+    ratingEdit.hidden = editingRating;
+    ratingEdit.disabled = !snapshot || !valid || (!changed.length && !canSave);
+    ratingEdit.setAttribute('aria-expanded', String(editingRating));
+    remove.hidden = !rated || mixed;
+    remove.disabled = !canSave;
     clearOld.hidden = changed.length === 0;
-    save.disabled = !snapshot || !level || conflict || !valid;
-    for (const choice of options.querySelectorAll('button')) choice.setAttribute('aria-pressed', String(choice.value === level));
+    save.disabled = !editingRating || !canSave || !level;
+    noteFields.hidden = !editingNotes;
+    noteEdit.hidden = editingNotes || !saved;
+    noteEdit.disabled = !canSave;
+    noteEdit.setAttribute('aria-expanded', String(editingNotes));
+    noteText.hidden = editingNotes;
+    noteText.textContent = saved?.note || (ranges.some(item => item.note && intersects(item)) ? 'Notes vary by stretch.' : 'No notes');
+    noteSave.disabled = !editingNotes || !canSave || !saved;
+    for (const choice of options.querySelectorAll('button')) {
+      choice.disabled = !canSave;
+      choice.setAttribute('aria-pressed', String(choice.value === level));
+    }
+    history.select(valid && !picking && !dragging ? selection() : undefined);
     callbacks.redraw();
   }
 
@@ -159,14 +216,20 @@ export function initRoadRatingEditor(
     return (handle === 'start') !== reversed ? 'from' : 'to';
   }
 
+  function showStretchTools(visible: boolean) {
+    tools.hidden = !visible;
+    toolsToggle.setAttribute('aria-expanded', String(visible));
+  }
+
   function moveHandle(handle: Handle, fraction: number) {
     if (!draft || form.closest('fieldset')?.disabled) return;
+    stretchEdited = true;
     const key = boundary(handle);
     const spacing = (minimumStretchLength + 0.000001) / draft.path.length;
     const next = { ...range, [key]: key === 'from'
       ? Math.max(limits.from, Math.min(fraction, range.to - spacing))
       : Math.min(limits.to, Math.max(fraction, range.from + spacing)) };
-    if (isValidRatingRange(next, draft.path)) range = next;
+    if (isValidRoadRange(next, draft.path)) range = next;
   }
 
   function makeHandle(name: Handle) {
@@ -192,6 +255,7 @@ export function initRoadRatingEditor(
     marker.on('dragstart', () => {
       dragging = name;
       save.disabled = remove.disabled = clearOld.disabled = true;
+      history.select(undefined);
     });
     marker.on('drag', () => {
       if (!draft) return;
@@ -224,7 +288,7 @@ export function initRoadRatingEditor(
   function syncHandles(active: boolean) {
     const selecting = picking === 'endpoints';
     if (!draft || !active || (selecting ? first === undefined
-      : scope !== 'stretch' || range.paired || !isValidRatingRange(range, draft.path))) {
+      : tools.hidden || editor || scope !== 'stretch' || range.paired || !isValidRoadRange(range, draft.path))) {
       for (const marker of handles.values()) marker.remove();
       handles.clear();
       if (previewFrame !== undefined) cancelAnimationFrame(previewFrame);
@@ -252,22 +316,26 @@ export function initRoadRatingEditor(
     }
   }
 
-  function selectionAt(road: Road, point: Coordinates) {
+  function selectionAt(road: Road, point: Coordinates, driven: readonly RoadRange[] = []) {
     const path = positionRoadLines(roadLines(road));
-    const candidate = dividedRoadRating(road, path);
+    const candidate = dividedRoadSections(road, path);
     const ranges = ratingRangesOnRoad(road, pieces);
-    const pairedSections = candidate?.sections([], ranges);
+    const boundaries = [...ranges, ...driven];
+    const pairedSections = candidate?.sections([], boundaries);
     const divided = pairedSections ? candidate : undefined;
-    const whole = ranges.length === 0 || Boolean(uniformRating(ranges));
-    const section: RatingSection | undefined = whole ? wholeRoadRange : ratingSectionAt(
-      pairedSections ?? ratingSplitSections(path, [], ranges), path, point,
+    const whole = (!ranges.length || Boolean(uniformRating(ranges)))
+      && driven.every(item => item.from <= roadRangeEpsilon && item.to >= 1 - roadRangeEpsilon);
+    const section: RoadSection | undefined = whole ? wholeRoadRange : roadSectionAt(
+      pairedSections ?? roadSplitSections(path, [], boundaries), path, point,
     );
-    return { path, ranges, whole, section, divided };
+    return { path, whole, section, divided };
   }
 
-  function open(road: Road, point: Coordinates) {
-    const { path, ranges, whole, section, divided } = selectionAt(road, point);
-    draft = { road, point, path, divided };
+  function selectInitialStretch(road: Road, point: Coordinates, driven?: readonly RoadRange[]) {
+    const { path, whole, section, divided } = selectionAt(road, point, driven);
+    const reference: RoadReference = { id: road.id, point, roadVersion: road.version,
+      sourceRevision: road.kind === 'mapped' ? road.sourceRevision : undefined };
+    draft = { road, reference, path, divided };
     range = section ?? { from: 0, to: 0 };
     limits = range.paired && path.project(point).fraction >= range.paired.from ? range.paired : range;
     picking = undefined;
@@ -277,11 +345,16 @@ export function initRoadRatingEditor(
     first = undefined;
     scope = whole ? 'whole' : 'stretch';
     reversed = false;
-    const saved = uniformSectionRating(ranges, range);
-    level = saved?.level;
-    note.value = saved?.note ?? '';
-    noteSection.open = !!note.value;
-    startingValues = formValues();
+    editor = undefined;
+    update();
+  }
+
+  function open(road: Road, point: Coordinates) {
+    history.close();
+    showStretchTools(false);
+    stretchEdited = false;
+    selectInitialStretch(road, point);
+    history.open(draft!.reference);
     update();
   }
 
@@ -295,11 +368,6 @@ export function initRoadRatingEditor(
 
   function pickEndpoint(fraction: number) {
     if (!draft) return;
-    if (fraction < limits.from - ratingRangeEpsilon || fraction > limits.to + ratingRangeEpsilon) {
-      callbacks.message('Choose endpoints within the selected section.');
-      return;
-    }
-    fraction = Math.min(limits.to, Math.max(limits.from, fraction));
     if (first === undefined) {
       first = fraction;
       callbacks.message('Tap the other endpoint on the highlighted road.');
@@ -307,7 +375,7 @@ export function initRoadRatingEditor(
       return;
     }
     const next = { from: Math.min(first, fraction), to: Math.max(first, fraction) };
-    if (!isValidRatingRange(next, draft.path)) {
+    if (!isValidRoadRange(next, draft.path)) {
       callbacks.message('Choose two distinct endpoints on a continuous stretch.');
       return;
     }
@@ -319,17 +387,24 @@ export function initRoadRatingEditor(
   }
 
   function canSwitchSection() {
-    return formValues() === startingValues || window.confirm('Discard unsaved rating changes?');
+    if (dirty() && !window.confirm('Discard unsaved exploration changes?')) return false;
+    history.cancel();
+    editor = undefined;
+    return true;
   }
 
-  function loadSection(section: RatingSection) {
+  function editExploration(next?: ExplorationEdit) {
+    editor = next;
+    level = savedLevel;
+    note.value = saved?.note ?? '';
+    callbacks.message('');
+    update();
+  }
+
+  function loadSection(section: RoadSection) {
     range = section;
     sectionSelected = true;
-    const saved = uniformSectionRating(ratingRangesOnRoad(draft!.road, pieces), section);
-    level = saved?.level;
-    note.value = saved?.note ?? '';
-    noteSection.open = !!note.value;
-    startingValues = formValues();
+    editor = undefined;
     callbacks.message('');
     update();
   }
@@ -341,6 +416,7 @@ export function initRoadRatingEditor(
       return;
     }
     picking = 'splits';
+    stretchEdited = true;
     splitStart = splits.length;
     first = undefined;
     callbacks.message('Tap the road to add split points.');
@@ -348,10 +424,10 @@ export function initRoadRatingEditor(
     cancel.focus({ preventScroll: true });
   }
 
-  function setSplits(next: RatingSplit[]) {
+  function setSplits(next: RoadSplit[]) {
     const { road, path, divided } = draft!;
-    const ratings = ratingRangesOnRoad(road, pieces);
-    const nextSections = divided ? divided.sections(next, ratings) : ratingSplitSections(path, next.map(([fraction]) => fraction), ratings);
+    const boundaries = [...ratingRangesOnRoad(road, pieces), ...history.records.flatMap(drive => drive.ranges)];
+    const nextSections = divided ? divided.sections(next, boundaries) : roadSplitSections(path, next.map(([fraction]) => fraction), boundaries);
     if (!nextSections) return false;
     splits = next;
     sections = nextSections;
@@ -362,12 +438,10 @@ export function initRoadRatingEditor(
     picking = undefined;
     scope = 'split';
     sectionSelected = false;
-    level = undefined;
-    note.value = '';
-    startingValues = formValues();
-    callbacks.message('Tap a section to rate it.');
+    editor = undefined;
+    callbacks.message('Tap a section to explore it.');
     update();
-    splitButton.focus({ preventScroll: true });
+    toolsToggle.focus({ preventScroll: true });
   }
 
   function handleMapClick(event: MapMouseEvent): boolean {
@@ -380,12 +454,12 @@ export function initRoadRatingEditor(
     if (picking === 'endpoints') {
       pickEndpoint(fraction);
     } else if (picking === 'splits') {
-      const split: RatingSplit | undefined = draft.divided ? draft.divided.pair(fraction) : [fraction];
+      const split: RoadSplit | undefined = draft.divided ? draft.divided.pair(fraction) : [fraction];
       if (!split) {
         callbacks.message('The opposite carriageway could not be matched here.');
         return true;
       }
-      const section = ratingSectionAt(sections, draft.path, event.lngLat.wrap().toArray(), fraction);
+      const section = roadSectionAt(sections, draft.path, event.lngLat.wrap().toArray(), fraction);
       const [cut, opposite] = split;
       if (!section || !canSplit(section, cut)
           || (section.paired && (opposite === undefined || !canSplit(section.paired, opposite)))
@@ -396,7 +470,7 @@ export function initRoadRatingEditor(
         update();
       }
     } else {
-      const section = ratingSectionAt(sections, draft.path, event.lngLat.wrap().toArray(), fraction);
+      const section = roadSectionAt(sections, draft.path, event.lngLat.wrap().toArray(), fraction);
       if (section && (section === range && sectionSelected || canSwitchSection())) {
         limits = section.paired && fraction >= section.paired.from ? section.paired : section;
         if (!sectionSelected || section !== range) loadSection(section);
@@ -407,18 +481,19 @@ export function initRoadRatingEditor(
 
   function canSplit(section: RoadRange, fraction: number): boolean {
     const path = draft!.path;
-    return isValidRatingRange({ from: section.from, to: fraction }, path)
-      && isValidRatingRange({ from: fraction, to: section.to }, path);
+    return isValidRoadRange({ from: section.from, to: fraction }, path)
+      && isValidRoadRange({ from: fraction, to: section.to }, path);
   }
 
   function persist(change: RatingChange) {
     if (!draft || !snapshot || dragging) return;
-    const { road, point, path } = draft;
+    const { reference } = draft;
     const edit: RatingEdit = {
-      id: road.id, point, version: snapshot.version, roadVersion: road.version,
-      sourceRevision: road.kind === 'mapped' ? road.sourceRevision : undefined,
+      ...reference, version: snapshot.version,
       ...change,
     };
+    const editingNotes = editor === 'notes';
+    let completed = false;
     void callbacks.run(async () => {
       try {
         setSnapshot(await atlasClient.saveRating(edit));
@@ -432,48 +507,37 @@ export function initRoadRatingEditor(
       if ('clearOldGeometry' in change) {
         callbacks.message('Ratings on the old road line were removed.');
         update();
-      } else if (scope === 'split') {
-        loadSection(range);
-        callbacks.message(change.value ? 'Section rating saved.' : 'Section rating removed.');
-      } else if (!change.value) {
-        open(road, path.pointAt((range.from + range.to) / 2));
-        callbacks.message('Rating removed.');
       } else {
-        callbacks.finish();
+        loadSection(range);
+        if (change.value && !editingNotes) await history.refresh();
+        callbacks.message(editingNotes ? 'Notes saved.'
+          : change.value ? (scope === 'split' ? 'Section rating saved.' : 'Rating saved.')
+            : (scope === 'split' ? 'Section rating removed.' : 'Rating removed.'));
+        completed = true;
       }
+    }).then(() => {
+      if (completed) (editingNotes ? noteEdit : ratingEdit).focus({ preventScroll: true });
     });
   }
 
   wholeButton.addEventListener('click', () => {
-    if (wholeButton.disabled) return;
-    if (scope === 'split') {
-      if (!canSwitchSection()) return;
-      scope = 'whole';
-      limits = wholeRoadRange;
-      loadSection(wholeRoadRange);
-      return;
-    }
-    range = limits = wholeRoadRange;
+    if (!canSwitchSection()) return;
+    stretchEdited = true;
+    limits = wholeRoadRange;
     scope = 'whole';
-    update();
+    loadSection(wholeRoadRange);
   });
   stretchButton.addEventListener('click', () => {
-    if (scope === 'split') {
-      if (!sectionSelected && wholeButton.disabled) {
-        callbacks.message('Tap a section first.');
-        return;
-      }
-      if (!canSwitchSection()) return;
-      if (sectionSelected) loadSection(range);
-      if (!wholeButton.disabled) limits = wholeRoadRange;
-    }
+    if (!canSwitchSection()) return;
+    stretchEdited = true;
+    limits = wholeRoadRange;
     choose(true);
   });
   cancel.addEventListener('click', () => {
     const splitting = picking === 'splits';
     if (splitting) setSplits(splits.slice(0, splitStart));
     choose(false);
-    if (scope === 'split' && !sectionSelected) callbacks.message('Tap a section to rate it.');
+    if (scope === 'split' && !sectionSelected) callbacks.message('Tap a section to explore it.');
     (splitting ? splitButton : stretchButton).focus({ preventScroll: true });
   });
   splitButton.addEventListener('click', beginSplitting);
@@ -490,8 +554,8 @@ export function initRoadRatingEditor(
     }
     if (!canSwitchSection()) return;
     if (splits.length === 1) {
-      open(draft.road, draft.point);
-      splitButton.focus({ preventScroll: true });
+      selectInitialStretch(draft.road, draft.reference.point, history.records.flatMap(drive => drive.ranges));
+      toolsToggle.focus({ preventScroll: true });
     } else {
       setSplits(splits.slice(0, -1));
       showSplitSections();
@@ -499,11 +563,43 @@ export function initRoadRatingEditor(
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (!save.disabled && level) persist({ ...selection(), value: { level, note: note.value } });
+    if (!save.disabled && level) persist({ ...selection(), value: { level } });
+  });
+  noteForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!noteSave.disabled && saved) persist({ ...selection(), value: { level: saved.level, note: note.value } });
   });
   remove.addEventListener('click', () => { if (!remove.disabled) persist({ ...selection(), value: null }); });
   clearOld.addEventListener('click', () => {
     if (window.confirm('Remove ratings attached to the previous road geometry?')) persist({ clearOldGeometry: true });
+  });
+  ratingEdit.addEventListener('click', () => {
+    if (ratingDirty() && !window.confirm('Discard unsaved rating or note changes?')) return;
+    showStretchTools(false);
+    editExploration('rating');
+    const choice = options.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:enabled')
+      ?? options.querySelector<HTMLButtonElement>('button:enabled');
+    (choice ?? ratingCancel).focus({ preventScroll: true });
+  });
+  noteEdit.addEventListener('click', () => {
+    if (ratingDirty() && !window.confirm('Discard unsaved rating or note changes?')) return;
+    showStretchTools(false);
+    editExploration('notes');
+    note.focus();
+  });
+  ratingCancel.addEventListener('click', () => {
+    editExploration();
+    ratingEdit.focus({ preventScroll: true });
+  });
+  noteCancel.addEventListener('click', () => {
+    editExploration();
+    noteEdit.focus({ preventScroll: true });
+  });
+  toolsToggle.addEventListener('click', () => {
+    const opening = tools.hidden === true;
+    if (opening && !canSwitchSection()) return;
+    showStretchTools(opening);
+    update();
   });
 
   return {
@@ -514,9 +610,9 @@ export function initRoadRatingEditor(
       const primary = path.section(section.from, section.to);
       return section.paired ? [...primary, ...path.section(section.paired.from, section.paired.to)] : primary;
     },
-    close() { draft = undefined; picking = undefined; first = undefined; syncHandles(false); },
+    close() { draft = undefined; picking = undefined; first = undefined; history.close(); syncHandles(false); },
     get editing() { return !!draft; },
-    get dirty() { return !!draft && formValues() !== startingValues; },
+    get dirty() { return !!draft && dirty(); },
     get selecting() { return Boolean(picking); },
     get preview() {
       const color = level ? ratingLevels[level].color : undefined;

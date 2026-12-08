@@ -137,7 +137,10 @@
       </div>
       <section id="road-editor" class="road-editor" aria-labelledby="road-editor-title" tabindex="-1" hidden>
         <header class="panel-header road-editor-header">
-          <h2 id="road-editor-title">Edit road</h2>
+          <div>
+            <p id="road-exploration-label" hidden>Road exploration</p>
+            <h2 id="road-editor-title">Edit road</h2>
+          </div>
           <button type="button" id="road-finish-shape" hidden>Done</button>
           <button type="button" id="road-close" class="icon-button" aria-label="Close road editor">
             <svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg>
@@ -189,36 +192,88 @@
               <button type="button" id="road-reset">Reset my changes</button>
             </div>
           </form>
-          <form id="road-rating" hidden>
+          <div id="road-exploration" hidden>
             <div id="road-rating-fields">
               <div class="rating-body">
-                <div class="rating-scope" role="group" aria-label="Rating extent">
-                  <button id="rate-whole" type="button" aria-pressed="true">Whole road</button>
-                  <button id="rate-stretch" type="button" aria-pressed="false">Choose stretch</button>
-                  <button id="rate-split" type="button" aria-pressed="false">Split</button>
-                </div>
-                <div id="rating-section-fields">
+                <div class="exploration-stretch">
                   <p id="rate-extent"></p>
-                  <div id="rating-label">Rating</div>
-                  <div id="rating-options" role="group" aria-labelledby="rating-label"></div>
-                  <details id="rating-note-section" class="rating-note">
-                    <summary>Personal note</summary>
-                    <textarea id="rating-note" aria-label="Personal note" rows="2"></textarea>
-                  </details>
-                  <div class="rating-remove-actions">
-                    <button id="rating-remove" type="button" hidden>Remove rating</button>
-                    <button id="rating-remove-old" type="button" hidden>Remove ratings on old geometry</button>
+                  <button id="edit-exploration-stretch-toggle" type="button" aria-expanded="false" aria-controls="edit-exploration-stretch">Edit stretch</button>
+                  <div id="edit-exploration-stretch" class="rating-scope" role="group" aria-label="Select a road stretch" hidden>
+                    <button id="rate-whole" type="button" aria-pressed="true">Whole road</button>
+                    <button id="rate-stretch" type="button" aria-pressed="false">Choose stretch</button>
+                    <button id="rate-split" type="button" aria-pressed="false">Split</button>
                   </div>
                 </div>
+                <div id="rating-section-fields">
+                  <section id="drive-history" aria-label="Drive history">
+                    <dl class="drive-statistics" aria-live="polite">
+                      <div><dt>Times driven</dt><dd id="drive-count">—</dd></div>
+                      <div><dt>Last driven</dt><dd id="drive-last">—</dd></div>
+                    </dl>
+                    <p id="drive-summary" role="status"></p>
+                    <button id="drive-retry" type="button" hidden>Retry loading drives</button>
+                    <div class="drive-history-heading">
+                      <button id="drive-history-toggle" type="button" aria-expanded="false" aria-controls="drive-list" disabled>Drive history</button>
+                      <button id="drive-add" type="button" disabled>Add drive</button>
+                    </div>
+                    <div id="drive-new" hidden></div>
+                    <ul id="drive-list" hidden></ul>
+                    <form id="drive-date-form" class="drive-date-form" hidden>
+                      <div id="drive-month-fields" class="drive-month-fields" role="group" aria-label="When you drove">
+                        <label>Month <select id="drive-month" required></select></label>
+                        <label>Year <input id="drive-year" type="number" min="1" max="9999" inputmode="numeric" required></label>
+                      </div>
+                      <label class="drive-unknown"><input id="drive-date-unknown" type="checkbox">Date unknown</label>
+                      <div class="road-editor-actions">
+                        <button id="drive-cancel" type="button">Cancel</button>
+                        <button id="drive-save" type="submit">Save drive</button>
+                      </div>
+                    </form>
+                  </section>
+                  <form id="road-rating">
+                    <div class="exploration-section-heading">
+                      <h3 id="rating-label">Enjoyment rating</h3>
+                      <button id="rating-edit" type="button" aria-label="Edit enjoyment rating" aria-expanded="false" aria-controls="rating-edit-fields">Edit</button>
+                    </div>
+                    <p id="rating-current" class="rating-level">
+                      <span class="rating-swatch" aria-hidden="true"></span><span id="rating-current-name">Unrated</span>
+                    </p>
+                    <p id="rating-status" hidden></p>
+                    <div id="rating-edit-fields" hidden>
+                      <div id="rating-options" role="group" aria-labelledby="rating-label"></div>
+                      <div class="rating-remove-actions">
+                        <button id="rating-remove" type="button" hidden>Remove rating</button>
+                        <button id="rating-remove-old" type="button" hidden>Remove ratings on old geometry</button>
+                      </div>
+                      <div class="road-editor-actions">
+                        <button id="rating-cancel" type="button">Cancel</button>
+                        <button id="rating-save" type="submit" disabled>Save rating</button>
+                      </div>
+                    </div>
+                  </form>
+                  <form id="road-rating-note">
+                    <div class="exploration-section-heading">
+                      <h3 id="rating-note-label">Personal notes</h3>
+                      <button id="rating-note-edit" type="button" aria-label="Edit personal notes" aria-expanded="false" aria-controls="rating-note-fields">Edit</button>
+                    </div>
+                    <p id="rating-note-text"></p>
+                    <div id="rating-note-fields" hidden>
+                      <textarea id="rating-note" aria-labelledby="rating-note-label" rows="3"></textarea>
+                      <div class="road-editor-actions">
+                        <button id="rating-note-cancel" type="button">Cancel</button>
+                        <button id="rating-note-save" type="submit" disabled>Save notes</button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
               </div>
-              <div class="rating-footer"><button id="rating-save" type="submit" disabled>Save rating</button></div>
             </div>
             <div class="rating-placement-actions">
               <button id="rate-cancel" type="button" hidden>Cancel endpoint selection</button>
               <button id="rating-undo-split" type="button" hidden>Undo last split</button>
               <button id="rating-done-splitting" type="button" hidden>Done splitting</button>
             </div>
-          </form>
+          </div>
           <button type="button" id="road-cancel-stretch" hidden>Cancel segment selection</button>
           <button type="button" id="road-retry" hidden>Retry loading atlas</button>
         </fieldset>

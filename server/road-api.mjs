@@ -1,18 +1,19 @@
 import { resolve } from 'node:path';
+import { dividedRoadSections } from '../src/divided-road.ts';
 import { isCoordinates, positionLine, positionRoadLines } from '../src/geography.ts';
+import { isDriveMonth, mergeDriveRanges, uncoveredDriveRanges } from '../src/drive-history.ts';
 import { addedRoadId, hasDetails, isRoadEdits, isRoadLine, roadLines } from '../src/road.ts';
 import { isPlaceDetails } from '../src/personal-place.ts';
 import { createMappedLookup } from './mapped-roads.mjs';
 import { openRoadStore } from './road-store.mjs';
 import { namedRoadQuery, numberedRoadQuery } from '../src/road-search.ts';
-import {
-  applyRating, isValidRatingSelection, maxRatingNoteLength, ratingLevels, ratingRangeEpsilon, ratingRoadPieces,
-  reverseRange, sameLine, wholeRoadRange,
-} from '../src/road-rating.ts';
+import { applyRating, maxRatingNoteLength, ratingLevels, ratingRoadPieces } from '../src/road-rating.ts';
+import { isValidRoadSelection, rangeOnPiece, rangeOnRoad, roadSelectionPieces, sameLine, selectionRanges } from '../src/road-selection.ts';
 
 const mappedRoadId = /^mapped-([1-9][0-9]{0,14})$/;
 const identityId = /^mapped-(?:road|route)-[1-9][0-9]{0,14}$/;
 const maxBody = 1024 * 1024;
+const roadReferenceKeys = ['id', 'point', 'roadVersion', 'sourceRevision'];
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -53,6 +54,12 @@ function reply(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
+function isRoadReference(road) {
+  return road && typeof road.id === 'string' && [addedRoadId, mappedRoadId, identityId].some(pattern => pattern.test(road.id))
+    && isCoordinates(road.point) && Number.isSafeInteger(road.roadVersion) && road.roadVersion >= 0
+    && (road.sourceRevision === undefined || typeof road.sourceRevision === 'string');
+}
+
 function withLegacyEdits(road, store) {
   const saved = store.get(road.id);
   if (saved) return saved;
@@ -87,21 +94,16 @@ function withLegacyEdits(road, store) {
 function ratingChanges(road, edit, saved) {
   const current = new Map(saved.map(piece => [piece.key, piece]));
   const changes = [];
-  const selected = edit.wholeRoad ? [wholeRoadRange] : edit.ranges ?? [edit.range];
-  for (const { piece, from, to, reversed } of ratingRoadPieces(road)) {
+  const selected = selectionRanges(edit);
+  for (const positioned of ratingRoadPieces(road)) {
+    const { piece } = positioned;
     const previous = current.get(piece.key);
     const changed = previous && !sameLine(previous.line, piece.line);
     if (edit.clearOldGeometry) {
       if (changed) changes.push({ ...piece, ratings: [] });
       continue;
     }
-    const localRanges = edit.wholeRoad ? selected : selected.flatMap(range => {
-      const start = Math.max(range.from, from);
-      const end = Math.min(range.to, to);
-      if (end - start <= ratingRangeEpsilon) return [];
-      const local = { from: (start - from) / (to - from), to: (end - from) / (to - from) };
-      return [reversed ? reverseRange(local) : local];
-    });
+    const localRanges = selected.map(range => rangeOnPiece(range, positioned)).filter(Boolean);
     if (!localRanges.length) continue;
     if (changed) throw new RequestError(409, 'This stretch has ratings on an older road line. Review them before saving.');
     const ratings = localRanges.reduce((ratings, range) => applyRating(ratings, range, edit.value), previous?.ratings ?? []);
@@ -112,6 +114,15 @@ function ratingChanges(road, edit, saved) {
     }
   }
   return changes;
+}
+
+function drivePieces(positions, selected) {
+  const pieces = new Map();
+  for (const piece of positions) {
+    const ranges = selected.map(range => rangeOnPiece(range, piece)).filter(Boolean);
+    if (ranges.length) pieces.set(piece.key, { line: piece.line, ranges });
+  }
+  return pieces;
 }
 
 export function roadApi() {
@@ -134,42 +145,108 @@ export function roadApi() {
       throw new RequestError(404, 'This road could not be found.');
     }
 
-    async function editRatings(request) {
-      const edit = await readEdit(request, ['version', 'id', 'roadVersion', 'sourceRevision', 'point',
-        'range', 'ranges', 'wholeRoad', 'value', 'clearOldGeometry']);
-      const { id, point, roadVersion, sourceRevision, range, ranges, wholeRoad, value, clearOldGeometry } = edit;
-      if (typeof id !== 'string' || ![addedRoadId, mappedRoadId, identityId].some(pattern => pattern.test(id))
-          || !isCoordinates(point) || !Number.isSafeInteger(roadVersion) || roadVersion < 0
-          || (sourceRevision !== undefined && typeof sourceRevision !== 'string')) {
-        throw new RequestError(400, 'Choose a road to rate.');
+    function currentRoad(road, { id, roadVersion, sourceRevision }) {
+      const saved = store.get(id);
+      const current = saved ?? road;
+      if ((!saved && road.version !== 0) || current.version !== roadVersion
+          || (current.kind === 'mapped' && current.sourceRevision !== sourceRevision)) {
+        throw new RequestError(409, 'The road changed. Reopen it to check the stretch.');
       }
+      return current;
+    }
+
+    function equivalentDriveCoverage(road, previous) {
+      const divided = dividedRoadSections(road, positionRoadLines(roadLines(road)));
+      if (!divided) return new Map();
+      const positions = new Map(roadSelectionPieces(road).map(piece => [piece.key, piece]));
+      const direct = [];
+      function useRanges(key, { line, ranges }) {
+        const piece = positions.get(key);
+        if (piece && sameLine(line, piece.line)) direct.push(...ranges.map(range => rangeOnRoad(range, piece)));
+      }
+      for (const piece of previous) useRanges(piece.key, { line: piece.line, ranges: piece.ratings });
+      for (const { key, body } of store.driveStretchesOnRoad(road.id, [...positions.keys()])) useRanges(key, JSON.parse(body));
+      if (!direct.length) return new Map();
+      const covered = mergeDriveRanges(direct);
+      const sections = divided.sections([], covered) ?? [];
+      const equivalent = sections.flatMap(({ from, to, paired }) => {
+        const primary = { from, to };
+        if (!uncoveredDriveRanges([primary], covered).length || !uncoveredDriveRanges([paired], covered).length) {
+          return [primary, paired];
+        }
+        return [];
+      });
+      return drivePieces(positions.values(), mergeDriveRanges(equivalent));
+    }
+
+    async function editRatings(request) {
+      const edit = await readEdit(request, ['version', ...roadReferenceKeys,
+        'range', 'ranges', 'wholeRoad', 'value', 'clearOldGeometry']);
+      const { id, point, range, ranges, wholeRoad, value, clearOldGeometry } = edit;
+      if (!isRoadReference(edit)) throw new RequestError(400, 'Choose a road to rate.');
       if (clearOldGeometry === true) {
         if (range !== undefined || ranges !== undefined || wholeRoad !== undefined || value !== undefined) {
           throw new RequestError(400, 'Removing older ratings must be a separate action.');
         }
       } else if (clearOldGeometry !== undefined
-          || (wholeRoad === true ? range !== undefined || ranges !== undefined
-            : wholeRoad !== undefined || (ranges === undefined ? !range : range !== undefined || !Array.isArray(ranges)))
           || (value !== null && (!value || !Object.hasOwn(ratingLevels, value.level)
-            || typeof value.note !== 'string' || value.note.length > maxRatingNoteLength))) {
+            || (value.note !== undefined && (typeof value.note !== 'string' || value.note.length > maxRatingNoteLength))))) {
         throw new RequestError(400, 'Choose a valid rating for the whole road or a stretch.');
       }
       const road = await getRoad(id, point);
+      let selectedRoad;
       const updated = store.updateRatings(edit.version, pieces => {
-        const current = store.get(id);
-        if ((!current && road.version !== 0) || (current?.version ?? road.version) !== roadVersion
-            || (road.kind === 'mapped' && (current ?? road).sourceRevision !== sourceRevision)) {
-          throw new RequestError(409, 'The road changed. Reopen it to check the stretch.');
-        }
-        if (!clearOldGeometry && !isValidRatingSelection(edit, positionRoadLines(roadLines(current ?? road)))) {
+        const current = currentRoad(road, edit);
+        if (!clearOldGeometry && !isValidRoadSelection(edit, positionRoadLines(roadLines(current)))) {
           throw new RequestError(400, wholeRoad ? 'This road has no ratable geometry.' : 'Choose endpoints on a continuous part of the road.');
         }
-        return ratingChanges(current ?? road, {
-          ...edit, value: value ? { level: value.level, note: value.note.trim() } : value,
+        selectedRoad = current;
+        return ratingChanges(current, {
+          ...edit, value: value ? { level: value.level, note: value.note?.trim() } : value,
         }, pieces);
-      });
+      }, value && (previous => equivalentDriveCoverage(selectedRoad, previous)));
       if (!updated) throw new RequestError(409, 'Ratings changed on another device. Review the refreshed ratings before saving.');
       return updated;
+    }
+
+    async function drivesOnRoad(query) {
+      const reference = {
+        id: query.get('road'), point: [Number(query.get('lon')), Number(query.get('lat'))],
+        roadVersion: Number(query.get('version')), sourceRevision: query.get('source') ?? undefined,
+      };
+      if (!['lon', 'lat', 'version'].every(key => query.has(key)) || !isRoadReference(reference)) {
+        throw new RequestError(400, 'Choose a road to view its drive history.');
+      }
+      const road = currentRoad(await getRoad(reference.id, reference.point), reference);
+      const pieces = new Map(roadSelectionPieces(road).map(piece => [piece.key, piece]));
+      const drives = new Map();
+      for (const { id, version, month, inferred, key, body } of store.driveStretchesOnRoad(road.id, [...pieces.keys()])) {
+        const drive = drives.get(id) ?? { id, version, month, inferred: Boolean(inferred), ranges: [], unmatched: false };
+        const saved = JSON.parse(body);
+        const piece = pieces.get(key);
+        if (piece && sameLine(piece.line, saved.line)) {
+          for (const range of saved.ranges) drive.ranges.push(rangeOnRoad(range, piece));
+        } else {
+          drive.unmatched = true;
+        }
+        drives.set(id, drive);
+      }
+      return [...drives.values()].map(drive => ({ ...drive, ranges: mergeDriveRanges(drive.ranges) }));
+    }
+
+    async function createDrive(id, month, reference, selection) {
+      if (!isRoadReference(reference) || !selection || typeof selection !== 'object'
+          || Object.keys(selection).some(key => !['wholeRoad', 'range', 'ranges'].includes(key))) {
+        throw new RequestError(400, 'Choose the road stretch you drove.');
+      }
+      const road = await getRoad(reference.id, reference.point);
+      return store.saveDrive(id, month, () => {
+        const current = currentRoad(road, reference);
+        if (!isValidRoadSelection(selection, positionRoadLines(roadLines(current)))) {
+          throw new RequestError(400, 'Choose the road stretch you drove.');
+        }
+        return { roadId: current.id, pieces: drivePieces(roadSelectionPieces(current), selectionRanges(selection)) };
+      });
     }
 
     function atlasEndpoint(path, handle) {
@@ -188,6 +265,29 @@ export function roadApi() {
         }
       });
     }
+
+    atlasEndpoint('/api/drives', async (request, response, url) => {
+      const id = url.pathname.slice(1);
+      const { method } = request;
+      if (!id && method === 'GET') return reply(response, 200, await drivesOnRoad(url.searchParams));
+      if (!addedRoadId.test(id)) throw new RequestError(404, 'This drive could not be found.');
+      if (method === 'DELETE') {
+        const { version } = await readEdit(request, ['version'], 'drive');
+        if (version < 1) throw new RequestError(400, 'Choose a saved drive.');
+        if (store.removeDrive(id, version)) return reply(response, 200, {});
+      } else if (method === 'PUT') {
+        const { version, month, road, selection } = await readEdit(request, ['version', 'month', 'road', 'selection'], 'drive');
+        if (!isDriveMonth(month)) throw new RequestError(400, 'Enter a month and year or mark the date unknown.');
+        if (version > 0 && (road !== undefined || selection !== undefined)) {
+          throw new RequestError(400, 'Choose a new month and year for this drive.');
+        }
+        const saved = version === 0 ? await createDrive(id, month, road, selection) : store.editDriveMonth(id, version, month);
+        if (saved) return reply(response, 200, saved);
+      } else {
+        throw new RequestError(405, 'Unsupported drive operation.');
+      }
+      throw new RequestError(409, 'This drive changed on another device. Review the refreshed drive history.');
+    });
 
     atlasEndpoint('/api/places', async (request, response, url) => {
       const id = url.pathname.slice(1);

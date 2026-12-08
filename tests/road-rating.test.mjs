@@ -4,11 +4,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
-import { dividedRoadRating } from '../src/divided-road-rating.ts';
+import { dividedRoadSections } from '../src/divided-road.ts';
 import {
-  isValidRatingRange, isValidRatingSelection, ratingRangesOnRoad, ratingRoadPieces, ratingSectionAt, ratingSplitSections,
-  reverseRange, uniformRating, uniformSectionRating,
+  applyRating, ratingRangesOnRoad, ratingRoadPieces, uniformRating, uniformSectionRating,
 } from '../src/road-rating.ts';
+import { isValidRoadRange, isValidRoadSelection, roadSectionAt, roadSplitSections, reverseRange } from '../src/road-selection.ts';
 import { positionRoadLines } from '../src/geography.ts';
 import { openRoadStore } from '../server/road-store.mjs';
 
@@ -19,6 +19,18 @@ const exceptional = { level: 'exceptional', note: 'View at the bend' };
 const mapped = (id, wayId, coordinates, pieces = undefined) => ({
   id, kind: 'mapped', version: 1, sourceRevision: 'fixture-v1', wayId,
   line: coordinates, details: {}, stretches: [], providerDetails: {}, pieces,
+});
+
+test('editing enjoyment independently preserves existing notes on overlapping stretches', () => {
+  const previous = [{ from: 0, to: 0.4, ...enjoyable }, { from: 0.5, to: 1, ...exceptional }];
+  const level = 'average';
+  assert.deepEqual(applyRating(previous, { from: 0.2, to: 0.8 }, { level }), [
+    { from: 0, to: 0.2, ...enjoyable },
+    { from: 0.2, to: 0.4, level, note: enjoyable.note },
+    { from: 0.4, to: 0.5, level, note: '' },
+    { from: 0.5, to: 0.8, level, note: exceptional.note },
+    { from: 0.8, to: 1, ...exceptional },
+  ]);
 });
 
 test('a mapped way has the same rating boundaries on a route in either direction', () => {
@@ -35,10 +47,10 @@ test('a mapped way has the same rating boundaries on a route in either direction
 test('a stretch cannot cross missing geometry between road pieces', () => {
   const parts = [{ wayId: 7, line }, { wayId: 8, line: [[-75.60, 45.41], [-75.59, 45.41]] }];
   const path = positionRoadLines(parts.map(piece => piece.line));
-  assert.equal(isValidRatingRange({ from: 0, to: 0.5 }, path), true);
-  assert.equal(isValidRatingRange({ from: 0, to: 1 }, path), false);
-  assert.equal(isValidRatingSelection({ wholeRoad: true }, path), true);
-  assert.equal(isValidRatingSelection({ wholeRoad: true }, positionRoadLines([])), false);
+  assert.equal(isValidRoadRange({ from: 0, to: 0.5 }, path), true);
+  assert.equal(isValidRoadRange({ from: 0, to: 1 }, path), false);
+  assert.equal(isValidRoadSelection({ wholeRoad: true }, path), true);
+  assert.equal(isValidRoadSelection({ wholeRoad: true }, positionRoadLines([])), false);
 });
 
 test('a uniform whole-road rating can be reopened across separate pieces', () => {
@@ -62,13 +74,13 @@ test('split rating sections share boundaries and stop at genuine geometry gaps',
   const disconnected = [[-75.60, 45.41], [-75.59, 45.41]];
   const path = positionRoadLines([line, disconnected]);
   const [boundary] = path.breaks;
-  const sections = ratingSplitSections(path, [0.9, 0.2]);
+  const sections = roadSplitSections(path, [0.9, 0.2]);
   assert.deepEqual(sections, [
     { from: 0, to: 0.2 }, { from: 0.2, to: boundary }, { from: boundary, to: 0.9 }, { from: 0.9, to: 1 },
   ]);
   assert.deepEqual(path.section(sections[1].from, sections[1].to).at(-1).at(-1), line.at(-1));
   assert.deepEqual(path.section(sections[2].from, sections[2].to)[0][0], disconnected[0]);
-  assert.equal(isValidRatingRange({ from: 0.2, to: 0.9 }, path), false);
+  assert.equal(isValidRoadRange({ from: 0.2, to: 0.9 }, path), false);
 });
 
 test('rating selection follows the clicked rated or unrated section', () => {
@@ -76,11 +88,11 @@ test('rating selection follows the clicked rated or unrated section', () => {
   const path = positionRoadLines([line, disconnected]);
   const [gap] = path.breaks;
   const rated = { from: 0.2, to: 0.4, ...enjoyable };
-  const sections = ratingSplitSections(path, [], [rated]);
-  assert.deepEqual(ratingSectionAt(sections, path, path.pointAt(0.3)), { from: 0.2, to: 0.4 });
-  assert.deepEqual(ratingSectionAt(sections, path, path.pointAt(0.5)), { from: 0.4, to: gap });
-  assert.deepEqual(ratingSectionAt(sections, path, line.at(-1)), { from: 0.4, to: gap });
-  assert.deepEqual(ratingSectionAt(sections, path, disconnected[0]), { from: gap, to: 1 });
+  const sections = roadSplitSections(path, [], [rated]);
+  assert.deepEqual(roadSectionAt(sections, path, path.pointAt(0.3)), { from: 0.2, to: 0.4 });
+  assert.deepEqual(roadSectionAt(sections, path, path.pointAt(0.5)), { from: 0.4, to: gap });
+  assert.deepEqual(roadSectionAt(sections, path, line.at(-1)), { from: 0.4, to: gap });
+  assert.deepEqual(roadSectionAt(sections, path, disconnected[0]), { from: gap, to: 1 });
 });
 
 test('a split on either carriageway selects both sides of the same highway section', () => {
@@ -91,7 +103,7 @@ test('a split on either carriageway selects both sides of the same highway secti
     route: { directions: { 8: 'northbound', 9: 'southbound' } },
   };
   const path = positionRoadLines([north, south]);
-  const divided = dividedRoadRating(road, path);
+  const divided = dividedRoadSections(road, path);
   for (const midway of [[-79.68, 44.3], [-79.6792, 44.3]]) {
     const split = divided.pair(path.project(midway).fraction);
     assert.equal(split.length, 2);
@@ -100,16 +112,16 @@ test('a split on either carriageway selects both sides of the same highway secti
     assert.deepEqual(sections[0], {
       from: 0, to: split[0], paired: { from: split[1], to: 1 },
     });
-    assert.equal(ratingSectionAt(sections, path, [-79.68, 44.25]), sections[0]);
-    assert.equal(ratingSectionAt(sections, path, [-79.6798, 44.25]), sections[0]);
-    assert.equal(ratingSectionAt(sections, path, [-79.6798, 44.35]), sections[1]);
+    assert.equal(roadSectionAt(sections, path, [-79.68, 44.25]), sections[0]);
+    assert.equal(roadSectionAt(sections, path, [-79.6798, 44.25]), sections[0]);
+    assert.equal(roadSectionAt(sections, path, [-79.6798, 44.35]), sections[1]);
     const { from, to, paired } = sections[0];
     const ratings = [{ from, to, ...enjoyable }, { ...paired, ...enjoyable }];
     const reopened = divided.sections([], ratings);
     assert.deepEqual(reopened, sections);
     assert.deepEqual(uniformSectionRating(ratings, reopened[0]), ratings[0]);
   }
-  assert.equal(dividedRoadRating({ ...road, route: { directions: { 8: 'northbound' } } }, path), undefined);
+  assert.equal(dividedRoadSections({ ...road, route: { directions: { 8: 'northbound' } } }, path), undefined);
 });
 
 test('shared atlas applies, persists and clears only the selected ranges', async t => {
