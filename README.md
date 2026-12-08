@@ -50,6 +50,10 @@ with the same route reference or name, so separate roads can share a name.
 Geometry retains mapped gaps, and unnamed ways need route membership or
 another reliable identity to be grouped.
 
+For Ontario county routes, include the county name and road number, for example
+`Renfrew County Road 515`. The lookup uses the county's route network so the
+same number in a different county can resolve to a different road.
+
 Roadfolio checks OpenStreetMap for complete road names and aliases near the
 map while Photon searches. General autocomplete favours results near the map
 centre. When Photon is slow or misses a nearby match, the browser can query

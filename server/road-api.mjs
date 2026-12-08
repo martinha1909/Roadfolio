@@ -4,7 +4,7 @@ import { addedRoadId, hasDetails, isRoadEdits, isRoadLine, roadLines } from '../
 import { isPlaceDetails } from '../src/personal-place.ts';
 import { createMappedLookup } from './mapped-roads.mjs';
 import { openRoadStore } from './road-store.mjs';
-import { namedRoadQuery, numberedHighwayQuery } from '../src/road-search.ts';
+import { namedRoadQuery, numberedRoadQuery } from '../src/road-search.ts';
 import {
   applyRating, isValidRatingRange, maxRatingNoteLength, ratingLevels, ratingRangeEpsilon, ratingRoadPieces,
   reverseRange, sameLine,
@@ -227,10 +227,10 @@ export function roadApi() {
           })));
         }
         if (id === 'search-route') {
-          const route = numberedHighwayQuery(searchParams.get('q') ?? '');
-          if (!point || !route) throw new RequestError(400, 'Enter a highway number and province.');
+          const route = numberedRoadQuery(searchParams.get('q') ?? '');
+          if (!point || !route) throw new RequestError(400, 'Enter a road number and its province or county.');
           const results = await mapped.searchNumberedRoute(route, point).catch(() => {
-            throw new RequestError(502, 'Couldn’t look up numbered highways. Try again.');
+            throw new RequestError(502, 'Couldn’t look up numbered roads. Try again.');
           });
           return reply(response, 200, results.map(result => ({
             ...result, detail: route.detail, countryCode: route.countryCode,

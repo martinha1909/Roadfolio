@@ -17,8 +17,19 @@ export function normalizeRoadName(name: string): string {
     .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
-export function numberedHighwayQuery(query: string) {
+export function numberedRoadQuery(query: string) {
   const [title, ...qualifiers] = query.split(',').map(normalizeRoadName);
+  const countyFirst = /^([a-z][a-z0-9 ]{0,79}) (?:county (?:road|rd)|cr) (\d{1,4}[a-z]?)$/.exec(title);
+  const numberFirst = /^(?:county (?:road|rd)|cr) (\d{1,4}[a-z]?)$/.exec(title);
+  const countyName = countyFirst?.[1] ?? (numberFirst && qualifiers
+    .map(part => /^([a-z][a-z0-9 ]{0,79}) county$/.exec(part)?.[1]).find(Boolean));
+  const countyRef = countyFirst?.[2] ?? numberFirst?.[1];
+  if (countyName && countyRef && qualifiers.every(part =>
+    /^(?:on|ontario|canada)$/.test(part) || part === `${countyName} county`)) {
+    return { county: true, ref: countyRef.toUpperCase(), networks: [`CA:ON:${countyName}`],
+      detail: 'Ontario, Canada', countryCode: 'CA' };
+  }
+
   const prefixed = /^(qc|on) (\d{1,4}[a-z]?)$/.exec(title);
   const named = /^(route|highway|autoroute) (\d{1,4}[a-z]?)$/.exec(title);
   const qualifier = qualifiers.find(part => /^(quebec|qc|ontario|on)$/.test(part));

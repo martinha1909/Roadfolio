@@ -178,8 +178,12 @@ function routeMatchesQuery(route, title) {
     && routeTokens(route.tags.ref).includes(routeTokens(title)[0]);
 }
 
-function routeName(route) {
-  const { name, ref } = route.tags;
+function routeName(route, county = false) {
+  const { name, ref, network } = route.tags;
+  if (county && !name) {
+    const jurisdiction = network.split(':').at(-1).replace(/ county$/i, '');
+    return `${jurisdiction} County Road ${ref.replace(/^CR\s+/i, '')}`;
+  }
   return (name || ref).replace(/^R\s+(?=\d)/i, 'Route ');
 }
 
@@ -445,21 +449,28 @@ way(bn.ends)["highway"][!"name"][!"ref"](if:length()<500);); out ${output} 1201;
     return remember(key, [...matches.values()]);
   }
 
-  async function searchNumberedRoute({ networks, ref }, point) {
-    const key = `numbered-${networks.join(',')}-${ref}`;
+  async function searchNumberedRoute({ networks, ref, county }, point) {
+    const key = `numbered-${county ? 'county-' : ''}${networks.join(',')}-${ref}`;
     let matches = cached(key);
     if (!matches) {
-      const selectors = networks.map(network =>
-        `rel["type"="route"]["route"="road"]["network"=${JSON.stringify(network)}]["ref"=${JSON.stringify(ref)}];`);
+      const refs = county ? [ref, `CR ${ref}`] : [ref];
+      const selectors = networks.flatMap(network => {
+        const filter = county ? `~${JSON.stringify(`^${network}$`)},i` : `=${JSON.stringify(network)}`;
+        return refs.map(number =>
+          `rel["type"="route"]["route"="road"]["network"${filter}]["ref"=${JSON.stringify(number)}];`);
+      });
       const elements = await loadWays(`(${selectors.join('')}); out center 20;`, point);
       matches = elements.flatMap(route => {
         const center = [route.center?.lon, route.center?.lat];
+        const network = route.tags?.network;
+        const networkMatches = county ? networks.some(value => value.toLowerCase() === network?.toLowerCase())
+          : networks.includes(network);
         if (route.type !== 'relation' || !Number.isSafeInteger(route.id) || route.id < 1
-            || !networks.includes(route.tags?.network) || route.tags.ref !== ref
+            || !networkMatches || !refs.includes(route.tags?.ref)
             || !isCoordinates(center)) return [];
         const wayId = route.members?.find(routeMember)?.ref;
         if (!Number.isSafeInteger(wayId) || wayId < 1) return [];
-        return [{ id: `mapped-route-${route.id}`, name: routeName(route), center, wayId }];
+        return [{ id: `mapped-route-${route.id}`, name: routeName(route, county), center, wayId }];
       });
       remember(key, matches);
     }

@@ -7,7 +7,7 @@ import { geographicDistance, type Coordinates } from './geography';
 import { atlasClient, type RoadIdentity } from './atlas-client';
 import { roadLines } from './road';
 import { regionalPlaceSuggestions } from './regional-place-search';
-import { expandRoadAbbreviations, namedRoadQuery, normalizeRoadName, numberedHighwayQuery, roadNameSearchRadius } from './road-search';
+import { expandRoadAbbreviations, namedRoadQuery, normalizeRoadName, numberedRoadQuery, roadNameSearchRadius } from './road-search';
 
 export type Place = {
   name: string;
@@ -387,14 +387,18 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     await lookup('Searching…', 'Place search is unavailable. Try again.', 24000, async (signal) => {
       const namedRoad = kilometres ? undefined : namedRoadQuery(query);
       const center = map.getCenter().wrap().toArray();
-      const numberedRoad = !kilometres && numberedHighwayQuery(query);
+      const numberedRoad = !kilometres && numberedRoadQuery(query);
       if (numberedRoad) {
-        const routes = await atlasClient.searchNumberedRoute(center, query, signal).catch(() => []);
+        const routes = await atlasClient.searchNumberedRoute(center, query, signal).catch(() => undefined);
         signal.throwIfAborted();
-        if (routes.length) {
+        if (routes?.length) {
           showResults(routes.map(({ id, name, detail, center, wayId, countryCode }) => ({
             name, detail, category: 'Road', center, zoom: 15, road: { id, wayIds: [wayId], countryCode },
           })));
+          return;
+        }
+        if (numberedRoad.county) {
+          message.textContent = routes ? 'No matching county road.' : 'Couldn’t check county road numbers. Try again.';
           return;
         }
       }
