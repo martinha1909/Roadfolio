@@ -81,6 +81,8 @@ export function positionRoadLines(lines: Coordinates[][]) {
     length += path.length;
     return [{ path, start, index }];
   });
+  const breaks = parts.flatMap(({ start, index }, i) =>
+    i > 0 && !isContinuousRoadLine([lines[parts[i - 1].index], lines[index]]) ? [start / length] : []);
 
   function project(point: Coordinates) {
     let best = { fraction: 0, distance: Infinity, point };
@@ -97,17 +99,18 @@ export function positionRoadLines(lines: Coordinates[][]) {
   function pointAt(fraction: number, end = false): Coordinates {
     const target = fraction * length;
     const part = parts.find(({ path, start }) => end
-      ? target <= start + path.length : target < start + path.length) ?? parts.at(-1)!;
+      ? fraction <= (start + path.length) / length : fraction < (start + path.length) / length) ?? parts.at(-1)!;
     return part.path.pointAt((target - part.start) / part.path.length);
   }
 
   function section(from: number, to: number): Coordinates[][] {
     return parts.flatMap(({ path, start }) => {
+      if (from >= (start + path.length) / length || to <= start / length) return [];
       const lower = Math.max(0, (from * length - start) / path.length);
       const upper = Math.min(1, (to * length - start) / path.length);
       return lower < upper ? [path.section(lower, upper)] : [];
     });
   }
 
-  return { length, parts, project, pointAt, section };
+  return { length, parts, breaks, project, pointAt, section };
 }

@@ -951,7 +951,7 @@ input[type="checkbox"] {
 
 .rating-scope {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.3rem;
 }
 
@@ -963,6 +963,12 @@ input[type="checkbox"] {
 
 .road-editor .rating-scope button {
   min-height: 2.4rem;
+}
+
+.rating-placement-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
 }
 
 .road-editor #rate-extent {
@@ -1012,14 +1018,14 @@ input[type="checkbox"] {
   margin-inline-start: auto;
 }
 
-.road-editor :is(#road-finish-shape, #road-save, #rating-save, #personal-place-save, #road-edit-choice:not(:disabled)),
+.road-editor :is(#road-finish-shape, #road-save, #rating-save, #rating-done-splitting, #personal-place-save, #road-edit-choice:not(:disabled)),
 .map-status button {
   border-color: var(--accent);
   background: var(--accent);
   color: #fff;
 }
 
-.road-editor :is(#road-finish-shape, #road-save, #rating-save, #personal-place-save, #road-edit-choice):hover:not(:disabled),
+.road-editor :is(#road-finish-shape, #road-save, #rating-save, #rating-done-splitting, #personal-place-save, #road-edit-choice):hover:not(:disabled),
 .map-status button:hover {
   border-color: var(--accent-strong);
   background: var(--accent-strong);

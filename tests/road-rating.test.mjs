@@ -4,7 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
-import { isValidRatingRange, ratingRangesOnRoad, ratingRoadPieces, reverseRange } from '../src/road-rating.ts';
+import {
+  isValidRatingRange, isValidRatingSelection, ratingRangesOnRoad, ratingRoadPieces, ratingSectionAt, ratingSplitSections,
+  reverseRange, uniformRating,
+} from '../src/road-rating.ts';
 import { positionRoadLines } from '../src/geography.ts';
 import { openRoadStore } from '../server/road-store.mjs';
 
@@ -33,6 +36,50 @@ test('a stretch cannot cross missing geometry between road pieces', () => {
   const path = positionRoadLines(parts.map(piece => piece.line));
   assert.equal(isValidRatingRange({ from: 0, to: 0.5 }, path), true);
   assert.equal(isValidRatingRange({ from: 0, to: 1 }, path), false);
+  assert.equal(isValidRatingSelection({ wholeRoad: true }, path), true);
+  assert.equal(isValidRatingSelection({ wholeRoad: true }, positionRoadLines([])), false);
+});
+
+test('a uniform whole-road rating can be reopened across separate pieces', () => {
+  const road = mapped('mapped-route-15', 8, line, [
+    { wayId: 8, line, details: {} },
+    { wayId: 9, line: [[-75.60, 45.41], [-75.59, 45.41]], details: {} },
+  ]);
+  const stored = new Map(ratingRoadPieces(road).map(({ piece }) => [
+    piece.key, { ...piece, ratings: [{ from: 0, to: 1, ...enjoyable }] },
+  ]));
+  const ranges = ratingRangesOnRoad(road, stored);
+  assert.equal(ranges.length, 2);
+  assert.equal(uniformRating(ranges)?.level, enjoyable.level);
+  assert.equal(uniformRating(ranges)?.note, enjoyable.note);
+  assert.equal(uniformRating([{ ...ranges[0], note: 'Different' }, ranges[1]]), undefined);
+  assert.equal(uniformRating(ranges.slice(1)), undefined);
+  assert.equal(uniformRating(ranges, { from: 0.2, to: 0.3 })?.level, enjoyable.level);
+});
+
+test('split rating sections share boundaries and stop at genuine geometry gaps', () => {
+  const disconnected = [[-75.60, 45.41], [-75.59, 45.41]];
+  const path = positionRoadLines([line, disconnected]);
+  const [boundary] = path.breaks;
+  const sections = ratingSplitSections(path, [0.9, 0.2]);
+  assert.deepEqual(sections, [
+    { from: 0, to: 0.2 }, { from: 0.2, to: boundary }, { from: boundary, to: 0.9 }, { from: 0.9, to: 1 },
+  ]);
+  assert.deepEqual(path.section(sections[1].from, sections[1].to).at(-1).at(-1), line.at(-1));
+  assert.deepEqual(path.section(sections[2].from, sections[2].to)[0][0], disconnected[0]);
+  assert.equal(isValidRatingRange({ from: 0.2, to: 0.9 }, path), false);
+});
+
+test('rating selection follows the clicked rated or unrated section', () => {
+  const disconnected = [[-75.60, 45.41], [-75.59, 45.41]];
+  const path = positionRoadLines([line, disconnected]);
+  const [gap] = path.breaks;
+  const rated = { from: 0.2, to: 0.4, ...enjoyable };
+  const sections = ratingSplitSections(path, [], [rated]);
+  assert.deepEqual(ratingSectionAt(sections, path, path.pointAt(0.3)), { from: 0.2, to: 0.4 });
+  assert.deepEqual(ratingSectionAt(sections, path, path.pointAt(0.5)), { from: 0.4, to: gap });
+  assert.deepEqual(ratingSectionAt(sections, path, line.at(-1)), { from: 0.4, to: gap });
+  assert.deepEqual(ratingSectionAt(sections, path, disconnected[0]), { from: gap, to: 1 });
 });
 
 test('shared atlas applies, persists and clears only the selected ranges', async t => {
@@ -49,8 +96,13 @@ test('shared atlas applies, persists and clears only the selected ranges', async
   });
   const store = openRoadStore(db);
   const route = mapped('mapped-route-9', 7, line.toReversed(), [{ wayId: 7, line: line.toReversed(), details: {} }]);
+  const separated = mapped('mapped-route-15', 8, line, [
+    { wayId: 8, line, details: {} },
+    { wayId: 9, line: [[-75.60, 45.41], [-75.59, 45.41]], details: {} },
+  ]);
   store.save(mapped('mapped-7', 7, line), 0);
   store.save(route, 0);
+  store.save(separated, 0);
   store.close();
   server = await createServer({ cacheDir: join(dir, 'vite'), server: { host: '127.0.0.1', port: 0 } });
   await server.listen();
@@ -93,4 +145,23 @@ test('shared atlas applies, persists and clears only the selected ranges', async
   assert.deepEqual((await request('/ratings', {
     id: roadId, roadVersion: 2, version: 5, point: line[0], clearOldGeometry: true,
   })).body.pieces.map(piece => piece.key), ['way-7']);
+
+  const roadInfo = { id: separated.id, point: line[0], roadVersion: 1, sourceRevision: separated.sourceRevision };
+  const acrossGap = { range: { from: 0, to: 1 }, value: enjoyable };
+  assert.equal((await request('/ratings', { ...roadInfo, ...acrossGap, version: 6 })).status, 400);
+  assert.equal((await request('/ratings', { ...roadInfo, ...acrossGap, wholeRoad: true, version: 6 })).status, 400);
+  const rateWhole = (version, value) => request('/ratings', { ...roadInfo, wholeRoad: true, version, value });
+  assert.equal((await rateWhole(6, enjoyable)).status, 200);
+  const stored = (await request('/ratings')).body;
+  const parts = stored.pieces.filter(piece => piece.roadId === separated.id);
+  assert.deepEqual(parts.map(piece => piece.key), ['way-8', 'way-9']);
+  for (const part of parts) {
+    const source = ratingRoadPieces(separated).find(({ piece }) => piece.key === part.key).piece;
+    assert.deepEqual(part.line, source.line);
+    assert.deepEqual(part.ratings, [{ from: 0, to: 1, ...enjoyable }]);
+  }
+  assert.equal((await rateWhole(6, null)).status, 409);
+  const removed = await rateWhole(7, null);
+  assert.equal(removed.status, 200);
+  assert.deepEqual(removed.body.pieces.map(piece => piece.key), ['way-7']);
 });

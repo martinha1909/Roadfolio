@@ -5,6 +5,7 @@ import { geographicDistance, isContinuousRoadLine, positionLine, positionRoadLin
 import { initRoadDrawing, snapRoadEndpoint, type DrawingMode } from './road-drawing';
 import type { initRoadFilters } from './road-filters';
 import { initRoadRatingEditor } from './road-rating-editor';
+import { setRoadHighlight } from './road-highlight';
 import {
   hasDetails, isRoadLine, maxRoadStretches, requiresSpecializedVehicle, roadLines, roadWayIds, wholeRoadDetails,
   type Road, type RoadStretch,
@@ -157,15 +158,17 @@ export function initRoadEditor(
   function redraw() {
     ratingEditor.syncHandles(mode === 'rating');
     if (mode === 'rating' && draft) {
-      const { from, to, color, path } = ratingEditor.preview;
-      drawing.show(roadLines(draft), ratingEditor.selecting ? 'stretch' : 'view', undefined, from, to, { color, path });
+      const { from, to, lines, ...rating } = ratingEditor.preview;
+      drawing.show(lines, ratingEditor.selecting ? 'stretch' : 'view', undefined, from, to, rating);
       return;
     }
     const stretch = draft?.stretches[stretchIndex];
     const showStretch = mode === 'view' && stretch && !needsReview(stretch);
     const road = (mode === 'pick' ? previewCandidate ?? selectedCandidate : undefined) ?? draft;
     const drawingMode = mode === 'pick' ? (previewCandidate ? 'preview' : 'view') : mode === 'rating' ? 'view' : mode;
-    drawing.show(road ? roadLines(road) : [], drawingMode, selectedPoint,
+    const lines = !road ? [] : exploring && mode === 'pick' && candidates
+      ? ratingEditor.previewRoadSelection(road, candidates.point) : roadLines(road);
+    drawing.show(lines, drawingMode, selectedPoint,
       mode === 'stretch' ? start : showStretch ? stretch.from : undefined,
       showStretch ? stretch.to : undefined);
   }
@@ -262,6 +265,7 @@ export function initRoadEditor(
     for (const stretch of draft.stretches) reviewedLines.set(stretch, draft.line);
     undo.length = 0;
     if (exploring && point) {
+      setRoadHighlight(map);
       ratingEditor.open(road, point);
       changeMode('rating');
       return;
@@ -512,7 +516,7 @@ export function initRoadEditor(
     if (event.defaultPrevented || busy || loadingRatings) return;
     if (mode === 'points') return drawing.addPoint(event);
     if (mode === 'stretch') return selectEndpoint(event);
-    if (mode === 'rating' && ratingEditor.selecting) return ratingEditor.pickEndpoint(event);
+    if (mode === 'rating' && ratingEditor.handleMapClick(event)) return;
     if (mode === 'freehand' || mode === 'pan') return;
     const { x, y } = event.point;
     const area: [[number, number], [number, number]] = [[x - 8, y - 8], [x + 8, y + 8]];

@@ -195,22 +195,29 @@
                 <div class="rating-scope" role="group" aria-label="Rating extent">
                   <button id="rate-whole" type="button" aria-pressed="true">Whole road</button>
                   <button id="rate-stretch" type="button" aria-pressed="false">Choose stretch</button>
+                  <button id="rate-split" type="button" aria-pressed="false">Split</button>
                 </div>
-                <p id="rate-extent"></p>
-                <div id="rating-label">Rating</div>
-                <div id="rating-options" role="group" aria-labelledby="rating-label"></div>
-                <details id="rating-note-section" class="rating-note">
-                  <summary>Personal note</summary>
-                  <textarea id="rating-note" aria-label="Personal note" rows="2"></textarea>
-                </details>
-                <div class="rating-remove-actions">
-                  <button id="rating-remove" type="button" hidden>Remove rating</button>
-                  <button id="rating-remove-old" type="button" hidden>Remove ratings on old geometry</button>
+                <div id="rating-section-fields">
+                  <p id="rate-extent"></p>
+                  <div id="rating-label">Rating</div>
+                  <div id="rating-options" role="group" aria-labelledby="rating-label"></div>
+                  <details id="rating-note-section" class="rating-note">
+                    <summary>Personal note</summary>
+                    <textarea id="rating-note" aria-label="Personal note" rows="2"></textarea>
+                  </details>
+                  <div class="rating-remove-actions">
+                    <button id="rating-remove" type="button" hidden>Remove rating</button>
+                    <button id="rating-remove-old" type="button" hidden>Remove ratings on old geometry</button>
+                  </div>
                 </div>
               </div>
               <div class="rating-footer"><button id="rating-save" type="submit" disabled>Save rating</button></div>
             </div>
-            <button id="rate-cancel" type="button" hidden>Cancel endpoint selection</button>
+            <div class="rating-placement-actions">
+              <button id="rate-cancel" type="button" hidden>Cancel endpoint selection</button>
+              <button id="rating-undo-split" type="button" hidden>Undo last split</button>
+              <button id="rating-done-splitting" type="button" hidden>Done splitting</button>
+            </div>
           </form>
           <button type="button" id="road-cancel-stretch" hidden>Cancel segment selection</button>
           <button type="button" id="road-retry" hidden>Retry loading atlas</button>

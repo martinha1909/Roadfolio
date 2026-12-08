@@ -6,8 +6,8 @@ import { createMappedLookup } from './mapped-roads.mjs';
 import { openRoadStore } from './road-store.mjs';
 import { namedRoadQuery, numberedRoadQuery } from '../src/road-search.ts';
 import {
-  applyRating, isValidRatingRange, maxRatingNoteLength, ratingLevels, ratingRangeEpsilon, ratingRoadPieces,
-  reverseRange, sameLine,
+  applyRating, isValidRatingSelection, maxRatingNoteLength, ratingLevels, ratingRangeEpsilon, ratingRoadPieces,
+  reverseRange, sameLine, wholeRoadRange,
 } from '../src/road-rating.ts';
 
 const mappedRoadId = /^mapped-([1-9][0-9]{0,14})$/;
@@ -94,12 +94,15 @@ function ratingChanges(road, edit, saved) {
       if (changed) changes.push({ ...piece, ratings: [] });
       continue;
     }
-    const start = Math.max(edit.range.from, from);
-    const end = Math.min(edit.range.to, to);
-    if (end - start <= ratingRangeEpsilon) continue;
+    let range = wholeRoadRange;
+    if (!edit.wholeRoad) {
+      const start = Math.max(edit.range.from, from);
+      const end = Math.min(edit.range.to, to);
+      if (end - start <= ratingRangeEpsilon) continue;
+      const local = { from: (start - from) / (to - from), to: (end - from) / (to - from) };
+      range = reversed ? reverseRange(local) : local;
+    }
     if (changed) throw new RequestError(409, 'This stretch has ratings on an older road line. Review them before saving.');
-    const local = { from: (start - from) / (to - from), to: (end - from) / (to - from) };
-    const range = reversed ? reverseRange(local) : local;
     const ratings = applyRating(previous?.ratings ?? [], range, edit.value);
     if (JSON.stringify(ratings) !== JSON.stringify(previous?.ratings ?? [])) {
       const updated = { ...piece, ratings };
@@ -132,15 +135,21 @@ export function roadApi() {
 
     async function editRatings(request) {
       const edit = await readEdit(request, ['version', 'id', 'roadVersion', 'sourceRevision', 'point',
-        'range', 'value', 'clearOldGeometry']);
-      const { id, point, roadVersion, sourceRevision, range, value, clearOldGeometry } = edit;
+        'range', 'wholeRoad', 'value', 'clearOldGeometry']);
+      const { id, point, roadVersion, sourceRevision, range, wholeRoad, value, clearOldGeometry } = edit;
       if (typeof id !== 'string' || ![addedRoadId, mappedRoadId, identityId].some(pattern => pattern.test(id))
           || !isCoordinates(point) || !Number.isSafeInteger(roadVersion) || roadVersion < 0
-          || (sourceRevision !== undefined && typeof sourceRevision !== 'string')
-          || (clearOldGeometry === true ? range !== undefined || value !== undefined
-            : clearOldGeometry !== undefined || !range || (value !== null && (!value || !Object.hasOwn(ratingLevels, value.level)
-                || typeof value.note !== 'string' || value.note.length > maxRatingNoteLength)))) {
-        throw new RequestError(400, 'Choose a road, a continuous stretch and a valid rating.');
+          || (sourceRevision !== undefined && typeof sourceRevision !== 'string')) {
+        throw new RequestError(400, 'Choose a road to rate.');
+      }
+      if (clearOldGeometry === true) {
+        if (range !== undefined || wholeRoad !== undefined || value !== undefined) {
+          throw new RequestError(400, 'Removing older ratings must be a separate action.');
+        }
+      } else if (clearOldGeometry !== undefined || (wholeRoad === true ? range !== undefined : wholeRoad !== undefined || !range)
+          || (value !== null && (!value || !Object.hasOwn(ratingLevels, value.level)
+            || typeof value.note !== 'string' || value.note.length > maxRatingNoteLength))) {
+        throw new RequestError(400, 'Choose a valid rating for the whole road or a stretch.');
       }
       const road = await getRoad(id, point);
       const updated = store.updateRatings(edit.version, pieces => {
@@ -149,8 +158,8 @@ export function roadApi() {
             || (road.kind === 'mapped' && (current ?? road).sourceRevision !== sourceRevision)) {
           throw new RequestError(409, 'The road changed. Reopen it to check the stretch.');
         }
-        if (!clearOldGeometry && !isValidRatingRange(range, positionRoadLines(roadLines(current ?? road)))) {
-          throw new RequestError(400, 'Choose endpoints on a continuous part of the road.');
+        if (!clearOldGeometry && !isValidRatingSelection(edit, positionRoadLines(roadLines(current ?? road)))) {
+          throw new RequestError(400, wholeRoad ? 'This road has no ratable geometry.' : 'Choose endpoints on a continuous part of the road.');
         }
         return ratingChanges(current ?? road, {
           ...edit, value: value ? { level: value.level, note: value.note.trim() } : value,

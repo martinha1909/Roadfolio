@@ -1,4 +1,4 @@
-import { isContinuousRoadLine, positionRoadLines, type Coordinates } from './geography.ts';
+import { geographicDistance, isContinuousRoadLine, positionRoadLines, type Coordinates } from './geography.ts';
 import { roadLines, wholeRoadDetails, type Road, type RoadClass, type RoadDetails } from './road.ts';
 
 export const ratingLevels = {
@@ -11,6 +11,7 @@ export const ratingLevels = {
 
 export type RatingLevel = keyof typeof ratingLevels;
 export type RoadRange = { from: number; to: number };
+export type RatingSelection = { wholeRoad: true; range?: never } | { range: RoadRange; wholeRoad?: never };
 export type RatingValue = { level: RatingLevel; note: string };
 export type RoadRating = RoadRange & RatingValue;
 export type RatingPiece = {
@@ -23,9 +24,11 @@ export type RatingPiece = {
   ratings: RoadRating[];
 };
 export type AtlasRatings = { version: number; pieces: RatingPiece[] };
+export type RatingChange = (RatingSelection & { value: RatingValue | null }) | { clearOldGeometry: true };
 export type RatingEdit = { id: string; roadVersion: number; sourceRevision?: string; point: Coordinates; version: number }
-  & ({ range: RoadRange; value: RatingValue | null } | { clearOldGeometry: true });
+  & RatingChange;
 
+export const wholeRoadRange = { from: 0, to: 1 } as const;
 export const maxRatingNoteLength = 1000;
 export const ratingRangeEpsilon = 1e-10;
 export const minimumStretchLength = 0.5;
@@ -89,6 +92,42 @@ function sameRating(a: RatingValue, b: RatingValue): boolean {
   return a.level === b.level && a.note === b.note;
 }
 
+export function uniformRating(ranges: readonly RoadRating[], selection: RoadRange = wholeRoadRange): RatingValue | undefined {
+  let first: RoadRating | undefined;
+  let end = selection.from;
+  for (const range of ranges) {
+    if (!overlaps(range, selection)) continue;
+    if (range.from > end + ratingRangeEpsilon || (first && !sameRating(first, range))) return;
+    first ??= range;
+    end = range.to;
+  }
+  if (selection.to - end <= ratingRangeEpsilon) return first;
+}
+
+export function ratingSplitSections(path: ReturnType<typeof positionRoadLines>, splits: readonly number[],
+  ratings: readonly RoadRating[] = []): RoadRange[] {
+  const boundaries = [...new Set([0, ...path.breaks, ...splits, ...ratings.flatMap(({ from, to }) => [from, to]), 1])]
+    .sort((a, b) => a - b);
+  return boundaries.slice(1).flatMap((to, index) => {
+    const range = { from: boundaries[index], to };
+    return isValidRatingRange(range, path) ? [range] : [];
+  });
+}
+
+export function ratingSectionAt(
+  sections: readonly RoadRange[], path: ReturnType<typeof positionRoadLines>, point: Coordinates,
+  fraction = path.project(point).fraction,
+): RoadRange | undefined {
+  if (path.breaks.includes(fraction)) {
+    const previous = path.pointAt(fraction, true);
+    if (geographicDistance(point, previous) < geographicDistance(point, path.pointAt(fraction))) {
+      return sections.find(section => section.to === fraction);
+    }
+  }
+  return sections.find(section => section.from <= fraction && fraction < section.to)
+    ?? (fraction === 1 ? sections.at(-1) : undefined);
+}
+
 export function applyRating(ratings: readonly RoadRating[], range: RoadRange, value: RatingValue | null): RoadRating[] {
   const pieces = ratings.flatMap(rating => {
     if (!overlaps(rating, range)) return [{ ...rating }];
@@ -113,5 +152,9 @@ export function applyRating(ratings: readonly RoadRating[], range: RoadRange, va
 export function isValidRatingRange(range: RoadRange, path: ReturnType<typeof positionRoadLines>): boolean {
   if (!Number.isFinite(range.from) || !Number.isFinite(range.to) || range.from < 0 || range.to > 1) return false;
   return (range.to - range.from) * path.length >= minimumStretchLength
-    && isContinuousRoadLine(path.section(range.from, range.to));
+    && !path.breaks.some(boundary => range.from < boundary && boundary < range.to);
+}
+
+export function isValidRatingSelection(selection: RatingSelection, path: ReturnType<typeof positionRoadLines>): boolean {
+  return selection.wholeRoad ? path.length >= minimumStretchLength : isValidRatingRange(selection.range, path);
 }

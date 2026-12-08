@@ -5,7 +5,7 @@ import { maxRoadPoints } from './road';
 import { mapSelection } from './road-style';
 
 export type DrawingMode = 'points' | 'freehand' | 'pan' | 'stretch' | 'view';
-type RatingPreview = { color?: string; path?: ReturnType<typeof positionRoadLines> };
+type RatingPreview = { color?: string; path?: ReturnType<typeof positionRoadLines>; splitPoints?: readonly number[] };
 const sourceId = 'roadfolio-road-draft';
 
 export function snapRoadEndpoint(
@@ -36,7 +36,7 @@ export function initRoadDrawing(
         'line-color': outset ? ['match', ['get', 'part'], 'rating-range', '#263744', mapSelection.casing] : lineColor,
         'line-width': ['match', ['get', 'part'], 'stretch', 8 + outset, 'rating-range', 6 + 2 * outset,
           'preview', 3 + outset, 'rating-road', 2 + outset, 4 + outset],
-        'line-opacity': ['match', ['get', 'part'], 'preview', outset ? 0.75 : 0.58, 'rating-road', 0.40, 1],
+        'line-opacity': ['match', ['get', 'part'], 'preview', outset ? 0.75 : 0.58, 'rating-road', 0.40, 'split-road', 0.60, 1],
       },
     });
   }
@@ -63,10 +63,17 @@ export function initRoadDrawing(
 
   function render(lines: Coordinates[][], start?: number, end?: number, preview = false, rating?: RatingPreview) {
     const features: Feature<LineString | GeoPoint>[] = [];
+    const roadPart = preview ? 'preview' : rating?.splitPoints ? 'split-road' : rating ? 'rating-road' : undefined;
     for (const points of lines) {
       if (points.length >= 2) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: points },
-        properties: preview ? { part: 'preview' } : rating ? { part: 'rating-road' } : {} });
+        properties: roadPart ? { part: roadPart } : {} });
       else if (points.length) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: points[0] }, properties: {} });
+    }
+    if (rating?.path && rating.splitPoints) {
+      for (const fraction of rating.splitPoints) {
+        features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: rating.path.pointAt(fraction) },
+          properties: { part: 'split-point' } });
+      }
     }
     if (start !== undefined) {
       const path = rating?.path ?? positionRoadLines(lines);
