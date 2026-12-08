@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "check": "tsc --noEmit",
+    "test": "node --test",
     "build": "npm run check && vite build && node scripts/build-service-worker.mjs",
     "preview": "vite preview"
   },

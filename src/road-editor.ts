@@ -48,6 +48,7 @@ export function initRoadEditor(
   const panel = get('road-editor');
   const controls = get<HTMLFieldSetElement>('road-editor-controls');
   const mapControls = get('map-controls');
+  const mergePreview = get('merge-preview');
   const addRoad = get<HTMLButtonElement>('add-road');
   const close = get<HTMLButtonElement>('road-close');
   const done = get<HTMLButtonElement>('road-finish-shape');
@@ -468,7 +469,7 @@ export function initRoadEditor(
   }
 
   map.on('click', (event: MapMouseEvent) => {
-    if (busy) return;
+    if (busy || !mergePreview.hidden) return;
     if (mode === 'points') return drawing.addPoint(event);
     if (mode === 'stretch') return selectEndpoint(event);
     if (mode === 'freehand' || mode === 'pan') return;

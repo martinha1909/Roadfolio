@@ -4,6 +4,7 @@ import { initPlaceSearch } from './place-search';
 import { initAtlasRoadLayers } from './atlas-roads';
 import { initRoadFilters } from './road-filters';
 import { initMapControls } from './map-controls';
+import { initMergePreview } from './road-merge-preview';
 
 const mapContainer = document.querySelector<HTMLElement>('#map')!;
 const statusPanel = document.querySelector<HTMLElement>('#map-status')!;
@@ -66,6 +67,7 @@ if (navigator.onLine) {
       const controls = document.querySelector<HTMLElement>('#map-controls')!;
       initMapViews(controls, map);
       initMapControls(controls);
+      initMergePreview(controls, map);
       initRoadEditor(map, atlas, filters);
     });
   } catch (error) {
