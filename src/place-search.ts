@@ -6,6 +6,7 @@ import { createSearchHistory } from './search-history';
 import { geographicDistance, type Coordinates } from './geography';
 import { atlasClient, type RoadIdentity } from './atlas-client';
 import { roadLines } from './road';
+import { regionalPlaceSuggestions } from './regional-place-search';
 import { expandRoadAbbreviations, namedRoadQuery, normalizeRoadName, numberedHighwayQuery, roadNameSearchRadius } from './road-search';
 
 export type Place = {
@@ -19,7 +20,7 @@ export type Place = {
   bounds?: [southwest: Coordinates, northeast: Coordinates];
 };
 
-type PhotonFeature = {
+export type GeocoderFeature = {
   geometry?: { type: string; coordinates: number[] };
   properties?: {
     type?: string;
@@ -61,15 +62,17 @@ const categoriesByTag: Partial<Record<string, string>> = {
   'leisure:park': 'Park',
   'leisure:nature_reserve': 'Nature reserve',
   'boundary:protected_area': 'Protected area',
+  'boundary:national_park': 'Park',
   'natural:peak': 'Peak',
   'natural:water': 'Water',
+  'water:lake': 'Lake',
   'waterway:river': 'River',
   'highway:path': 'Trail',
   'highway:footway': 'Footpath',
   'highway:cycleway': 'Cycleway',
 };
 
-function parsePlaces(features: PhotonFeature[], groupByLocality: boolean): Place[] {
+function parsePlaces(features: GeocoderFeature[], groupByLocality: boolean): Place[] {
   const places: Place[] = [];
   for (const { geometry, properties } of features) {
     if (geometry?.type !== 'Point' || !properties) continue;
@@ -113,6 +116,12 @@ function parsePlaces(features: PhotonFeature[], groupByLocality: boolean): Place
 
 function resultName(place: Place): string {
   return place.kilometres ? `${place.name} ${formatKilometres(place.kilometres)}` : place.name;
+}
+
+function duplicatePlace(a: Place, b: Place, distance: number): boolean {
+  if (a.road && b.road && a.road.wayIds.some(id => b.road!.wayIds.includes(id))) return true;
+  return Boolean(a.road) === Boolean(b.road) && normalizeRoadName(a.name) === normalizeRoadName(b.name)
+    && geographicDistance(a.center, b.center) <= distance;
 }
 
 function parseKilometre(value: string): number | undefined {
@@ -193,7 +202,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     try {
       await load(controller.signal);
     } catch {
-      if (request === controller) message.textContent = failure;
+      if (request === controller && !places.length) message.textContent = failure;
     } finally {
       window.clearTimeout(timeout);
       if (request === controller) request = undefined;
@@ -298,9 +307,9 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     frameResult(place.center, place.zoom, place.bounds);
   }
 
-  function showResults(matches: Place[], recent = false): void {
+  function showResults(matches: Place[], recent = false, selectedIndex = -1): void {
     places = matches;
-    activeIndex = -1;
+    activeIndex = selectedIndex;
     input.removeAttribute('aria-activedescendant');
     recentHeading.hidden = !recent;
     results.setAttribute('aria-label', recent ? 'Recent searches' : 'Matching places');
@@ -309,7 +318,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
       const option = document.createElement('li');
       option.id = `place-option-${index}`;
       option.setAttribute('role', 'option');
-      option.setAttribute('aria-selected', 'false');
+      option.setAttribute('aria-selected', String(index === activeIndex));
 
       const heading = document.createElement('span');
       heading.className = 'place-result-heading';
@@ -336,6 +345,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
 
     message.textContent = '';
     results.replaceChildren(...options);
+    if (activeIndex !== -1) input.setAttribute('aria-activedescendant', options[activeIndex].id);
     panel.hidden = false;
     input.setAttribute('aria-expanded', 'true');
   }
@@ -377,7 +387,8 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     await lookup('Searching…', 'Place search is unavailable. Try again.', 24000, async (signal) => {
       const namedRoad = kilometres ? undefined : namedRoadQuery(query);
       const center = map.getCenter().wrap().toArray();
-      if (!kilometres && numberedHighwayQuery(query)) {
+      const numberedRoad = !kilometres && numberedHighwayQuery(query);
+      if (numberedRoad) {
         const routes = await atlasClient.searchNumberedRoute(center, query, signal).catch(() => []);
         signal.throwIfAborted();
         if (routes.length) {
@@ -388,18 +399,65 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
         }
       }
       const url = new URL('https://photon.komoot.io/api/');
-      url.search = new URLSearchParams({ q: expandRoadAbbreviations(query), limit: '5' }).toString();
+      const [lon, lat] = center;
+      url.search = new URLSearchParams({
+        q: expandRoadAbbreviations(query), limit: '5', lon: String(lon), lat: String(lat),
+      }).toString();
       const local = kilometres ? Promise.resolve([]) : atlasClient.named(signal).catch(() => []);
-      const data = await fetch(url, { signal }).then(async response => {
-        if (!response.ok) throw new Error(`Photon returned HTTP ${response.status}`);
-        return await response.json() as { features?: PhotonFeature[] } | null;
-      }).catch(error => {
-        if (!namedRoad) throw error;
-        return null;
-      });
+      let preferPhoton = false;
+      let earlyMatches = false;
+      const namedMatches = namedRoad ? atlasClient.searchName(center, namedRoad, signal).catch(() => undefined)
+        .then(roads => {
+          const matches: Place[] | undefined = roads?.map(({ id, name, center, wayId }) => ({
+            name, detail: '', category: 'Road', center, zoom: 15, road: { id, wayIds: [wayId] },
+          }));
+          // Keep exact road matches usable while the geocoder is still pending.
+          if (matches?.length && !preferPhoton && request?.signal === signal && !signal.aborted) {
+            showResults(matches);
+            earlyMatches = true;
+          }
+          return matches;
+        }) : Promise.resolve([]);
+      const useRegional = !kilometres && !numberedRoad && !namedRoad;
+      const photon = fetch(url, { signal: useRegional ? AbortSignal.any([signal, AbortSignal.timeout(8_000)]) : signal })
+        .then(async response => {
+          if (!response.ok) throw new Error(`Photon returned HTTP ${response.status}`);
+          return await response.json() as { features?: GeocoderFeature[] } | null;
+        }).catch(error => {
+          if (!namedRoad && !useRegional) throw error;
+          return null;
+        });
+      const regional = useRegional ? (async () => {
+        const prefix = normalizeRoadName(query.split(',')[0]);
+        if (!prefix) return [];
+        let timeout: number | undefined;
+        const delayed = new Promise<boolean>(resolve => { timeout = window.setTimeout(() => resolve(true), 1_200); });
+        const needRegional = await Promise.race([delayed, photon.then(data => !data?.features?.some(feature => {
+          const point = feature.geometry?.coordinates;
+          return point?.length === 2 && geographicDistance(center, [point[0], point[1]]) <= 350_000
+            && normalizeRoadName(feature.properties?.name ?? feature.properties?.street ?? '').startsWith(prefix);
+        }))]).finally(() => window.clearTimeout(timeout));
+        if (!needRegional || signal.aborted) return [];
+        const { places, features } = await regionalPlaceSuggestions(
+          query, center, AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
+        );
+        const nearby = parsePlaces(features, false).sort((a, b) => Number(normalizeRoadName(b.name) === prefix)
+          - Number(normalizeRoadName(a.name) === prefix)
+          || geographicDistance(center, a.center) - geographicDistance(center, b.center));
+        for (const place of nearby) {
+          if (!places.some(match => duplicatePlace(match, place, 750))) places.push(place);
+          if (places.length >= 5) break;
+        }
+        if (places.length && request?.signal === signal && !signal.aborted) {
+          showResults(places);
+          earlyMatches = true;
+        }
+        return places;
+      })().catch(() => []) : Promise.resolve([]);
+      const [data, nearby] = await Promise.all([photon, regional]);
       signal.throwIfAborted();
       const features = Array.isArray(data?.features) ? data.features : undefined;
-      if (!features && !namedRoad) throw new Error('Invalid Photon response');
+      if (!features && !namedRoad && !nearby.length) throw new Error('Invalid Photon response');
 
       let matches = parsePlaces(features ?? [], !!kilometres);
       if (kilometres) {
@@ -414,14 +472,14 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
         const isExact = (place: Place) => normalizeRoadName(place.name) === target;
         const hasRegionalMatch = matches.some(place => isMappedRoad(place) && isExact(place)
           && geographicDistance(center, place.center) <= roadNameSearchRadius);
-        const direct = namedRoad && !hasRegionalMatch
-          ? await atlasClient.searchName(center, namedRoad, signal).catch(() => undefined) : [];
+        preferPhoton = hasRegionalMatch && !earlyMatches;
+        const direct = preferPhoton ? [] : await namedMatches;
         signal.throwIfAborted();
         const mapped = matches.filter(place => isMappedRoad(place) && (!direct?.length || isExact(place)));
         const wayIds = [...new Set(mapped.flatMap(place => place.road!.wayIds))];
         const resolved = wayIds.length ? await atlasClient.identify(mapped[0].center, wayIds, query, signal).catch(() => undefined) : [];
         const bySeed = new globalThis.Map<number, RoadIdentity[]>();
-        const seen = new Set(direct?.map(road => road.id));
+        const seen = new Set(direct?.map(place => place.road?.id));
         for (const { road, matches } of resolved ?? []) {
           for (const wayId of matches) {
             const roads = bySeed.get(wayId) ?? [];
@@ -439,9 +497,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
               road: { ...seed, id: road.id } };
           });
         });
-        if (direct?.length) matches.unshift(...direct.map(({ id, name, center, wayId }) => ({
-          name, detail: '', category: 'Road', center, zoom: 15, road: { id, wayIds: [wayId] },
-        })));
+        if (direct?.length) matches.unshift(...direct);
         const normalize = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
         for (const { id, name, center, wayId } of await local) {
           if (!normalize(name).includes(normalize(query)) || seen.has(id)) continue;
@@ -449,11 +505,13 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
           matches.push({ name, detail: 'Personal atlas', category: 'Road', center, zoom: 15, road: { id, wayIds: [] } });
         }
         signal.throwIfAborted();
-        if (!resolved || !direct) {
+        if (!nearby.length && (!direct || (!resolved && !direct.length))) {
           if (matches.length) showResults(matches);
           message.textContent = !direct ? 'Couldn’t check mapped road names. Try again.' : 'Couldn’t load matching roads. Try again.';
           return;
         }
+        if (nearby.length) matches = [...nearby, ...matches.filter(place =>
+          !nearby.some(candidate => duplicatePlace(candidate, place, 5_000)))];
         if (!features && !matches.length) throw new Error('Place search is unavailable.');
       }
       if (matches.length === 0) {
@@ -461,7 +519,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
         return;
       }
 
-      showResults(matches);
+      showResults(matches, false, earlyMatches ? activeIndex : -1);
     });
   }
 

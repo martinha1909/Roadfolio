@@ -4,6 +4,7 @@ export type OverpassElement = {
   nodes?: number[];
   geometry?: { lon: number; lat: number }[];
   lon?: number;
+  center?: { lon: number; lat: number };
   lat?: number;
   tags?: Record<string, string>;
 };

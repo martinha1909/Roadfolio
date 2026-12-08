@@ -50,11 +50,15 @@ with the same route reference or name, so separate roads can share a name.
 Geometry retains mapped gaps, and unnamed ways need route membership or
 another reliable identity to be grouped.
 
-If Photon misses a named road near the map, Roadfolio checks OpenStreetMap
-for the road's name and aliases in the surrounding region. Searches accept
-common abbreviations such as `Rte` and can find former names that are mapped.
+Roadfolio checks OpenStreetMap for complete road names and aliases near the
+map while Photon searches. General autocomplete favours results near the map
+centre. When Photon is slow or misses a nearby match, the browser can query
+[Natural Resources Canada's Geolocator][canadian-geolocator] for Canadian place
+names and Overpass for names beginning with the typed text in a small area.
+Searches accept common abbreviations such as `Rte` and can find former road
+names that are mapped.
 
-Search identifies matching roads before requesting their geometry. The atlas
+Road suggestions use the atlas's road identity lookup when needed. The atlas
 server obtains the geometry when you select a result, from [Dresel's Overpass service] for
 Canada and the US and from [Private.coffee's Overpass service] elsewhere.
 These public services can be slow or unavailable when busy. Clear the search
@@ -278,6 +282,7 @@ or its numbering is ambiguous, Roadfolio reports that it cannot resolve it.
 [baskatong-map]: https://www.parcmontagnedudiable.com/wp-content/uploads/2016/12/carte_pedestre.pdf
 [baskatong-directions]: https://www.parcmontagnedudiable.com/en/getting-there/
 [photon]: https://github.com/komoot/photon#demo-server
+[canadian-geolocator]: https://natural-resources.canada.ca/maps-tools-publications/satellite-elevation-air-photos/geolocation-service
 [Dresel's Overpass service]: https://ovp.dresel.systems/en/
 [Private.coffee's Overpass service]: https://overpass.private.coffee/
 [ofm-terms]: https://openfreemap.org/tos/
