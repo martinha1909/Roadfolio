@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { isCoordinates, positionLine, positionRoadLines } from '../src/geography.ts';
 import { addedRoadId, hasDetails, isRoadEdits, isRoadLine, roadLines } from '../src/road.ts';
+import { isPlaceDetails } from '../src/personal-place.ts';
 import { createMappedLookup } from './mapped-roads.mjs';
 import { openRoadStore } from './road-store.mjs';
 import { namedRoadQuery, numberedHighwayQuery } from '../src/road-search.ts';
@@ -20,9 +21,9 @@ class RequestError extends Error {
   }
 }
 
-async function readEdit(request, keys) {
+async function readEdit(request, keys, subject = 'road') {
   if (request.headers['content-type']?.split(';')[0] !== 'application/json') {
-    throw new RequestError(415, 'Send the road edit as JSON.');
+    throw new RequestError(415, `Send the ${subject} edit as JSON.`);
   }
   const chunks = [];
   let size = 0;
@@ -30,7 +31,7 @@ async function readEdit(request, keys) {
     size += chunk.length;
     if (size <= maxBody) chunks.push(chunk);
   }
-  if (size > maxBody) throw new RequestError(413, 'This road edit is too large.');
+  if (size > maxBody) throw new RequestError(413, `This ${subject} edit is too large.`);
   let body;
   try {
     body = JSON.parse(Buffer.concat(chunks).toString());
@@ -39,7 +40,7 @@ async function readEdit(request, keys) {
   }
   if (!body || !Number.isSafeInteger(body.version) || body.version < 0
       || Object.keys(body).some(key => !keys.includes(key))) {
-    throw new RequestError(400, 'Invalid road edit.');
+    throw new RequestError(400, `Invalid ${subject} edit.`);
   }
   return body;
 }
@@ -159,128 +160,157 @@ export function roadApi() {
       return updated;
     }
 
-    server.middlewares.use('/api/roads', async (request, response) => {
-      const url = new URL(request.url, 'http://roadfolio.local');
+    function atlasEndpoint(path, handle) {
+      server.middlewares.use(path, async (request, response) => {
+        try {
+          store ??= openRoadStore(databasePath);
+          const url = new URL(request.url, 'http://roadfolio.local');
+          await handle(request, response, url);
+        } catch (error) {
+          if (error instanceof RequestError) {
+            reply(response, error.status, { message: error.message });
+          } else {
+            console.error('Roadfolio atlas request failed:', error);
+            reply(response, 500, { message: 'The shared atlas could not complete the request. Try again.' });
+          }
+        }
+      });
+    }
+
+    atlasEndpoint('/api/places', async (request, response, url) => {
+      const id = url.pathname.slice(1);
+      const { method } = request;
+      if (!id && method === 'GET') return reply(response, 200, store.places());
+      if (!/^[a-f0-9]{32}$/.test(id)) throw new RequestError(404, 'This place could not be found.');
+      if (method === 'DELETE') {
+        const { version } = await readEdit(request, ['version'], 'place');
+        if (!store.removePlace(id, version)) {
+          throw new RequestError(409, 'This place changed on another device. Reopen it before deleting.');
+        }
+        return reply(response, 200, {});
+      }
+      if (method !== 'PUT') throw new RequestError(405, 'Unsupported place operation.');
+      const edit = await readEdit(request, ['version', 'point', 'name', 'categories', 'notes'], 'place');
+      if (!isPlaceDetails(edit)) throw new RequestError(400, 'Choose a location, a name and at least one valid category.');
+      const { version, point, name, categories, notes } = edit;
+      const place = { id, version: version + 1, point, name: name.trim(), categories, notes: notes.trim() };
+      if (!store.savePlace(place, version)) {
+        throw new RequestError(409, 'This place changed on another device. Reopen it before saving.');
+      }
+      reply(response, 200, place);
+    });
+
+    atlasEndpoint('/api/roads', async (request, response, url) => {
       const id = url.pathname.slice(1);
       const method = request.method;
-      try {
-        store ??= openRoadStore(databasePath);
-        if (id === 'ratings') {
-          if (method === 'GET') return reply(response, 200, store.ratings());
-          if (method === 'PUT') return reply(response, 200, await editRatings(request));
-          throw new RequestError(405, 'Unsupported rating operation.');
-        }
-        if (method === 'GET') {
-          const { searchParams } = url;
-          if (!id) return reply(response, 200, searchParams.has('named') ? store.named() : store.list());
-          const point = searchParams.has('lon') && searchParams.has('lat')
-            ? [Number(searchParams.get('lon')), Number(searchParams.get('lat'))] : undefined;
-          if ((point && !isCoordinates(point)) || (id === 'nearby' && !point)) {
-            throw new RequestError(400, 'Choose a location on the map.');
-          }
-          if (id === 'search-name') {
-            const name = namedRoadQuery(searchParams.get('q') ?? '');
-            if (!point || !name) throw new RequestError(400, 'Enter a road name and choose a map location.');
-            const results = await mapped.searchName(name, point).catch(() => {
-              throw new RequestError(502, 'Couldn’t check mapped road names. Try again.');
-            });
-            return reply(response, 200, results.map(({ road, center, wayId }) => ({
-              id: road.id, name: store.get(road.id)?.details.name || road.name || name, center, wayId,
-            })));
-          }
-          if (id === 'search-route') {
-            const route = numberedHighwayQuery(searchParams.get('q') ?? '');
-            if (!point || !route) throw new RequestError(400, 'Enter a highway number and province.');
-            const results = await mapped.searchNumberedRoute(route, point).catch(() => {
-              throw new RequestError(502, 'Couldn’t look up numbered highways. Try again.');
-            });
-            return reply(response, 200, results.map(result => ({
-              ...result, detail: route.detail, countryCode: route.countryCode,
-            })));
-          }
-          if (id === 'nearby' || id === 'resolve' || id === 'identify') {
-            const wayIds = [...new Set(searchParams.getAll('way').map(Number))];
-            if (wayIds.length > 32 || wayIds.some(id => !Number.isSafeInteger(id) || id < 1 || id >= 1e15)) {
-              throw new RequestError(400, 'Invalid mapped road selection.');
-            }
-            if (id === 'identify') {
-              const query = searchParams.get('q')?.slice(0, 160);
-              const results = await mapped.identify(wayIds, point, query).catch(() => {
-                throw new RequestError(502, 'Couldn’t identify matching roads. Try again.');
-              });
-              return reply(response, 200, results.map(({ road, matches }) => ({
-                road: { id: road.id, name: store.get(road.id)?.details.name ?? road.name, signed: road.signed }, matches,
-              })));
-            }
-            if (id === 'resolve') {
-              const query = searchParams.get('q')?.slice(0, 160);
-              const results = await mapped.resolve(wayIds, point, query).catch(() => {
-                throw new RequestError(502, 'Couldn’t identify the whole road. Try again.');
-              });
-              return reply(response, 200, results.map(({ road, matches }) => ({
-                road: withLegacyEdits(road, store), matches,
-              })));
-            }
-            const probes = [...new Set(searchParams.getAll('probe'))].map(value => value.split(',').map(Number));
-            if (probes.length > 6 || !probes.every(isCoordinates)) {
-              throw new RequestError(400, 'Invalid mapped road location.');
-            }
-            if (!probes.length && searchParams.get('scan') !== 'false') probes.push(point);
-            const roads = await mapped.nearby(point, wayIds, probes).catch(() => {
-              throw new RequestError(502, 'The default road data could not be loaded. Try again.');
-            });
-            return reply(response, 200, roads.map(road => store.get(road.id) ?? road));
-          }
-          return reply(response, 200, await getRoad(id, point));
-        }
-
-        const added = addedRoadId.test(id);
-        const wayId = Number(mappedRoadId.exec(id)?.[1]);
-        if (!added && !wayId && !identityId.test(id)) throw new RequestError(404, 'This road could not be found.');
-        if (method === 'DELETE') {
-          if (!added) throw new RequestError(405, 'Default map roads support metadata corrections.');
-          const { version } = await readEdit(request, ['version']);
-          if (!store.remove(id, version) && store.get(id)) {
-            throw new RequestError(409, 'This road changed on another device. Reopen it before deleting.');
-          }
-          return reply(response, 200, {});
-        }
-        if (method !== 'PUT') throw new RequestError(405, 'Unsupported road operation.');
-
-        const { version, line, details, stretches, sourceRevision, reset } = await readEdit(request, [
-          'version', 'details', 'stretches', ...(added ? ['line'] : ['sourceRevision', 'reset']),
-        ]);
-        if (!isRoadEdits({ details, stretches }) || (added && !isRoadLine(line))) {
-          throw new RequestError(400, 'Check the road line, details, and segment endpoints.');
-        }
-        let road;
-        if (added) {
-          road = { id, kind: 'added', version: version + 1, line, details, stretches };
-        } else {
-          const source = store.get(id) ?? (version === 0 ? await (wayId ? mapped.byId(wayId) : mapped.byIdentity(id)).catch(() => {
-            throw new RequestError(502, 'The default road data could not be loaded. Try again.');
-          }) : undefined);
-          if (!source) throw new RequestError(404, 'This default road could not be found.');
-          const original = withLegacyEdits(source, store);
-          if (original.editConflict) throw new RequestError(409, original.editConflict);
-          if (sourceRevision !== original.sourceRevision) {
-            throw new RequestError(409, 'The mapped geometry or details changed. Reopen the road before saving.');
-          }
-          road = { ...original, version: version + 1, details, stretches };
-          if (reset === true) delete road.inherited;
-        }
-        if (!store.save(road, version)) {
-          throw new RequestError(409, 'This road changed on another device. Reopen it before saving.');
-        }
-        reply(response, 200, road);
-      } catch (error) {
-        if (error instanceof RequestError) {
-          reply(response, error.status, { message: error.message });
-        } else {
-          console.error('Roadfolio atlas request failed:', error);
-          reply(response, 500, { message: 'The shared atlas could not complete the request. Try again.' });
-        }
+      if (id === 'ratings') {
+        if (method === 'GET') return reply(response, 200, store.ratings());
+        if (method === 'PUT') return reply(response, 200, await editRatings(request));
+        throw new RequestError(405, 'Unsupported rating operation.');
       }
+      if (method === 'GET') {
+        const { searchParams } = url;
+        if (!id) return reply(response, 200, searchParams.has('named') ? store.named() : store.list());
+        const point = searchParams.has('lon') && searchParams.has('lat')
+          ? [Number(searchParams.get('lon')), Number(searchParams.get('lat'))] : undefined;
+        if ((point && !isCoordinates(point)) || (id === 'nearby' && !point)) {
+          throw new RequestError(400, 'Choose a location on the map.');
+        }
+        if (id === 'search-name') {
+          const name = namedRoadQuery(searchParams.get('q') ?? '');
+          if (!point || !name) throw new RequestError(400, 'Enter a road name and choose a map location.');
+          const results = await mapped.searchName(name, point).catch(() => {
+            throw new RequestError(502, 'Couldn’t check mapped road names. Try again.');
+          });
+          return reply(response, 200, results.map(({ road, center, wayId }) => ({
+            id: road.id, name: store.get(road.id)?.details.name || road.name || name, center, wayId,
+          })));
+        }
+        if (id === 'search-route') {
+          const route = numberedHighwayQuery(searchParams.get('q') ?? '');
+          if (!point || !route) throw new RequestError(400, 'Enter a highway number and province.');
+          const results = await mapped.searchNumberedRoute(route, point).catch(() => {
+            throw new RequestError(502, 'Couldn’t look up numbered highways. Try again.');
+          });
+          return reply(response, 200, results.map(result => ({
+            ...result, detail: route.detail, countryCode: route.countryCode,
+          })));
+        }
+        if (id === 'nearby' || id === 'resolve' || id === 'identify') {
+          const wayIds = [...new Set(searchParams.getAll('way').map(Number))];
+          if (wayIds.length > 32 || wayIds.some(id => !Number.isSafeInteger(id) || id < 1 || id >= 1e15)) {
+            throw new RequestError(400, 'Invalid mapped road selection.');
+          }
+          if (id === 'identify') {
+            const query = searchParams.get('q')?.slice(0, 160);
+            const results = await mapped.identify(wayIds, point, query).catch(() => {
+              throw new RequestError(502, 'Couldn’t identify matching roads. Try again.');
+            });
+            return reply(response, 200, results.map(({ road, matches }) => ({
+              road: { id: road.id, name: store.get(road.id)?.details.name ?? road.name, signed: road.signed }, matches,
+            })));
+          }
+          if (id === 'resolve') {
+            const query = searchParams.get('q')?.slice(0, 160);
+            const results = await mapped.resolve(wayIds, point, query).catch(() => {
+              throw new RequestError(502, 'Couldn’t identify the whole road. Try again.');
+            });
+            return reply(response, 200, results.map(({ road, matches }) => ({
+              road: withLegacyEdits(road, store), matches,
+            })));
+          }
+          const probes = [...new Set(searchParams.getAll('probe'))].map(value => value.split(',').map(Number));
+          if (probes.length > 6 || !probes.every(isCoordinates)) {
+            throw new RequestError(400, 'Invalid mapped road location.');
+          }
+          if (!probes.length && searchParams.get('scan') !== 'false') probes.push(point);
+          const roads = await mapped.nearby(point, wayIds, probes).catch(() => {
+            throw new RequestError(502, 'The default road data could not be loaded. Try again.');
+          });
+          return reply(response, 200, roads.map(road => store.get(road.id) ?? road));
+        }
+        return reply(response, 200, await getRoad(id, point));
+      }
+
+      const added = addedRoadId.test(id);
+      const wayId = Number(mappedRoadId.exec(id)?.[1]);
+      if (!added && !wayId && !identityId.test(id)) throw new RequestError(404, 'This road could not be found.');
+      if (method === 'DELETE') {
+        if (!added) throw new RequestError(405, 'Default map roads support metadata corrections.');
+        const { version } = await readEdit(request, ['version']);
+        if (!store.remove(id, version) && store.get(id)) {
+          throw new RequestError(409, 'This road changed on another device. Reopen it before deleting.');
+        }
+        return reply(response, 200, {});
+      }
+      if (method !== 'PUT') throw new RequestError(405, 'Unsupported road operation.');
+
+      const { version, line, details, stretches, sourceRevision, reset } = await readEdit(request, [
+        'version', 'details', 'stretches', ...(added ? ['line'] : ['sourceRevision', 'reset']),
+      ]);
+      if (!isRoadEdits({ details, stretches }) || (added && !isRoadLine(line))) {
+        throw new RequestError(400, 'Check the road line, details, and segment endpoints.');
+      }
+      let road;
+      if (added) {
+        road = { id, kind: 'added', version: version + 1, line, details, stretches };
+      } else {
+        const source = store.get(id) ?? (version === 0 ? await (wayId ? mapped.byId(wayId) : mapped.byIdentity(id)).catch(() => {
+          throw new RequestError(502, 'The default road data could not be loaded. Try again.');
+        }) : undefined);
+        if (!source) throw new RequestError(404, 'This default road could not be found.');
+        const original = withLegacyEdits(source, store);
+        if (original.editConflict) throw new RequestError(409, original.editConflict);
+        if (sourceRevision !== original.sourceRevision) {
+          throw new RequestError(409, 'The mapped geometry or details changed. Reopen the road before saving.');
+        }
+        road = { ...original, version: version + 1, details, stretches };
+        if (reset === true) delete road.inherited;
+      }
+      if (!store.save(road, version)) {
+        throw new RequestError(409, 'This road changed on another device. Reopen it before saving.');
+      }
+      reply(response, 200, road);
     });
   }
 

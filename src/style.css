@@ -472,6 +472,10 @@ input[type="checkbox"] {
 .map-toolbar {
   display: flex;
   width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 0.15rem;
   padding: 0.25rem;
   pointer-events: auto;
@@ -507,23 +511,34 @@ input[type="checkbox"] {
   font-size: 0.8125rem;
 }
 
-#rating-legend {
+.exploration-filter-group + .exploration-filter-group,
+#exploration-filters:not([hidden]) + .road-filters {
   margin-top: 0.65rem;
   padding-top: 0.55rem;
   border-top: 1px solid var(--divider);
 }
 
-#rating-legend ul {
+.exploration-filter-items {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.35rem 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: 0 0.65rem;
+}
+
+.exploration-filter-items .rating-swatch {
+  width: 0.8rem;
+  justify-self: end;
+}
+
+.exploration-filter-items .unrated-sample {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.25rem;
+  padding-inline-start: 1.5rem;
+  color: var(--muted);
   font-size: 0.8125rem;
 }
 
-#rating-legend li,
 .rating-level {
   display: flex;
   align-items: center;
@@ -670,6 +685,7 @@ input[type="checkbox"] {
 }
 
 .road-filters label,
+.exploration-filter-items label,
 .terrain-contours {
   display: grid;
   grid-template-columns: 1.125rem minmax(0, 1fr) 1.15rem;
@@ -996,14 +1012,14 @@ input[type="checkbox"] {
   margin-inline-start: auto;
 }
 
-.road-editor :is(#road-finish-shape, #road-save, #rating-save, #road-edit-choice:not(:disabled)),
+.road-editor :is(#road-finish-shape, #road-save, #rating-save, #personal-place-save, #road-edit-choice:not(:disabled)),
 .map-status button {
   border-color: var(--accent);
   background: var(--accent);
   color: #fff;
 }
 
-.road-editor :is(#road-finish-shape, #road-save, #rating-save, #road-edit-choice):hover:not(:disabled),
+.road-editor :is(#road-finish-shape, #road-save, #rating-save, #personal-place-save, #road-edit-choice):hover:not(:disabled),
 .map-status button:hover {
   border-color: var(--accent-strong);
   background: var(--accent-strong);
@@ -1015,6 +1031,113 @@ input[type="checkbox"] {
 
 #road-delete {
   color: #9b2c35;
+}
+
+.personal-place-choices {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.personal-place-choices button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.personal-place-panel {
+  scroll-padding-block-end: 3.85rem;
+}
+
+.personal-place-panel h2 {
+  overflow-wrap: anywhere;
+}
+
+.personal-place-panel .personal-place-categories {
+  margin-block: 0.75rem 0.45rem;
+}
+
+.personal-place-categories legend {
+  padding: 0;
+  font-size: 0.8125rem;
+}
+
+.personal-place-icon,
+.personal-place-icon svg {
+  display: inline-block;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  vertical-align: middle;
+}
+
+.exploration-filter-items .personal-place-icon,
+.exploration-filter-items .personal-place-icon svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.personal-place-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+  margin: 0 0 0.7rem;
+  padding: 0;
+  list-style: none;
+}
+
+.personal-place-tags li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.45rem 0.18rem 0.25rem;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  font-size: 0.8125rem;
+}
+
+.personal-place-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.personal-place-footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: 0.45rem;
+  padding-block: 0.4rem 0.15rem;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+#personal-place-save {
+  width: 100%;
+}
+
+#personal-place-delete {
+  color: #9b2c35;
+}
+
+.personal-place-preview {
+  box-sizing: border-box;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 85%);
+  box-shadow: 0 0 0 2px #fff;
+  pointer-events: none;
+}
+
+.maplibregl-canvas.personal-place-hover {
+  cursor: pointer;
+}
+
+.maplibregl-canvas.personal-place-picking {
+  cursor: crosshair;
 }
 
 .road-vertex {

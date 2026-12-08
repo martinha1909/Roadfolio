@@ -1,14 +1,12 @@
 import type { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
-import { atlasClient } from './atlas-client';
+import { atlasClient, newAtlasId } from './atlas-client';
 import type { initAtlasRoadLayers } from './atlas-roads';
 import { geographicDistance, isContinuousRoadLine, positionLine, positionRoadLines, type Coordinates } from './geography';
 import { initRoadDrawing, snapRoadEndpoint, type DrawingMode } from './road-drawing';
 import type { initRoadFilters } from './road-filters';
 import { initRoadRatingEditor } from './road-rating-editor';
-import { ratingLevels } from './road-rating';
-import { explorationRoad } from './road-style';
 import {
-  hasDetails, isRoadLine, maxRoadStretches, newRoadId, requiresSpecializedVehicle, roadLines, roadWayIds, wholeRoadDetails,
+  hasDetails, isRoadLine, maxRoadStretches, requiresSpecializedVehicle, roadLines, roadWayIds, wholeRoadDetails,
   type Road, type RoadStretch,
 } from './road';
 
@@ -52,9 +50,6 @@ export function initRoadEditor(
   const panel = get('road-editor');
   const controls = get<HTMLFieldSetElement>('road-editor-controls');
   const mapControls = get('map-controls');
-  const conventional = get<HTMLButtonElement>('conventional-mode');
-  const exploration = get<HTMLButtonElement>('exploration-mode');
-  const ratingLegend = get('rating-legend');
   const ratingsStatus = get('ratings-status');
   const ratingForm = get('road-rating');
   const addRoad = get<HTMLButtonElement>('add-road');
@@ -97,23 +92,9 @@ export function initRoadEditor(
   }, message);
   const ratingEditor = initRoadRatingEditor(panel, map, { display: atlas.displayRatings, redraw, message, run, finish });
 
-  const legendList = ratingLegend.querySelector('ul')!;
-  for (const { label, color } of [...Object.values(ratingLevels), { label: 'Unrated', color: explorationRoad.line }]) {
-    const item = document.createElement('li');
-    const swatch = document.createElement('span');
-    swatch.className = 'rating-swatch';
-    swatch.setAttribute('aria-hidden', 'true');
-    swatch.style.setProperty('--rating-color', color);
-    item.append(swatch, label);
-    legendList.append(item);
-  }
-
   async function setExploration(active: boolean) {
     if (active === exploring) return;
     exploring = active;
-    conventional.setAttribute('aria-pressed', String(!active));
-    exploration.setAttribute('aria-pressed', String(active));
-    ratingLegend.hidden = !active;
     ratingsStatus.hidden = true;
     filters.setExploration(active);
     const request = ++ratingsRequest;
@@ -130,8 +111,6 @@ export function initRoadEditor(
       if (request === ratingsRequest) loadingRatings = false;
     }
   }
-  conventional.addEventListener('click', () => void setExploration(false));
-  exploration.addEventListener('click', () => void setExploration(true));
 
   function showRoads() {
     filters.replaceMappedWays(atlas.display(roads));
@@ -392,7 +371,7 @@ export function initRoadEditor(
 
   addRoad.addEventListener('click', () => {
     if (!busy && confirmDiscardChanges()) {
-      openRoad({ id: newRoadId(), kind: 'added', version: 0, line: [], details: {}, stretches: [] });
+      openRoad({ id: newAtlasId(), kind: 'added', version: 0, line: [], details: {}, stretches: [] });
     }
   });
   close.addEventListener('click', () => {
@@ -530,7 +509,7 @@ export function initRoadEditor(
   }
 
   map.on('click', (event: MapMouseEvent) => {
-    if (busy || loadingRatings) return;
+    if (event.defaultPrevented || busy || loadingRatings) return;
     if (mode === 'points') return drawing.addPoint(event);
     if (mode === 'stretch') return selectEndpoint(event);
     if (mode === 'rating' && ratingEditor.selecting) return ratingEditor.pickEndpoint(event);
@@ -591,4 +570,5 @@ export function initRoadEditor(
   });
 
   void load();
+  return { setExploration };
 }

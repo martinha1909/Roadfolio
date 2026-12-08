@@ -73,10 +73,6 @@ export function roadWayIds(road: MappedRoad): number[] {
   return road.pieces?.map(piece => piece.wayId) ?? [road.wayId];
 }
 
-export function newRoadId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
-}
-
 function fields(value: unknown, keys: string[]): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).every(key => keys.includes(key));

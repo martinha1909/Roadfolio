@@ -43,10 +43,11 @@ if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigat
 
 if (navigator.onLine) {
   try {
-    const [{ createMap }, { initMapViews }, { initRoadEditor }] = await Promise.all([
+    const [{ createMap }, { initMapViews }, { initRoadEditor }, { initPersonalPlaceEditor }] = await Promise.all([
       import('./map'),
       import('./map-views'),
       import('./road-editor'),
+      import('./personal-place-editor'),
     ]);
     const map = createMap(mapContainer);
     map.on('sourcedata', ({ coord }) => {
@@ -65,8 +66,9 @@ if (navigator.onLine) {
       const filters = initRoadFilters(document.querySelector<HTMLElement>('#road-filters')!, map, atlas);
       const controls = document.querySelector<HTMLElement>('#map-controls')!;
       initMapViews(controls, map);
-      initMapControls(controls);
-      initRoadEditor(map, atlas, filters);
+      const places = initPersonalPlaceEditor(map, controls, document.getElementById('road-editor')!);
+      const roads = initRoadEditor(map, atlas, filters);
+      initMapControls(controls, atlas, roads, places);
     });
   } catch (error) {
     console.error('Roadfolio could not start the map.', error);

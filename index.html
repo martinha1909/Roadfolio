@@ -78,6 +78,7 @@
           <button id="exploration-mode" class="tool-button" type="button" aria-pressed="false">Personal exploration</button>
         </div>
         <p id="ratings-status" class="ratings-status" role="status" hidden></p>
+        <p id="personal-places-status" class="ratings-status" role="status" hidden></p>
         <div class="map-toolbar" role="group" aria-label="Map tools">
           <button id="terrain-toggle" class="tool-button" type="button" aria-pressed="false" hidden>
             <svg class="icon" aria-hidden="true"><use href="#icon-terrain"/></svg>Terrain
@@ -89,6 +90,9 @@
           <button id="add-road" class="tool-button" type="button">
             <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>Add road
           </button>
+          <button id="add-personal-place" class="tool-button" type="button" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>Add place
+          </button>
         </div>
         <section id="layers-panel" class="layers-panel" aria-labelledby="layers-title" hidden>
           <div class="panel-header">
@@ -96,6 +100,16 @@
             <button id="layers-close" class="icon-button" type="button" aria-label="Close layers">
               <svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg>
             </button>
+          </div>
+          <div id="exploration-filters" hidden>
+            <section class="exploration-filter-group" aria-labelledby="rating-legend-title">
+              <h3 id="rating-legend-title">Road ratings</h3>
+              <div id="rating-legend" class="exploration-filter-items"></div>
+            </section>
+            <section class="exploration-filter-group" aria-labelledby="personal-place-filters-title">
+              <h3 id="personal-place-filters-title">Personal places</h3>
+              <div id="personal-place-filters" class="exploration-filter-items"></div>
+            </section>
           </div>
           <section id="road-filters" class="road-filters" aria-labelledby="road-filters-title">
             <h3 id="road-filters-title">Road filters</h3>
@@ -113,10 +127,6 @@
                 <label><input type="checkbox" value="unsuitable-for-cars" checked>Specialized vehicle required<span class="road-legend-sample" aria-hidden="true"></span></label>
               </fieldset>
             </div>
-          </section>
-          <section id="rating-legend" aria-labelledby="rating-legend-title" hidden>
-            <h3 id="rating-legend-title">Enjoyment</h3>
-            <ul></ul>
           </section>
           <div id="terrain-options" class="terrain-options" hidden>
             <h3>Landscape</h3>
@@ -206,6 +216,49 @@
           <button type="button" id="road-retry" hidden>Retry loading atlas</button>
         </fieldset>
         <p id="road-message" role="status"></p>
+      </section>
+      <section id="personal-place-panel" class="road-editor personal-place-panel" aria-labelledby="personal-place-title" tabindex="-1" hidden>
+        <header class="panel-header road-editor-header">
+          <h2 id="personal-place-title">Add place</h2>
+          <button id="personal-place-close" type="button" class="icon-button" aria-label="Close place panel">
+            <svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg>
+          </button>
+        </header>
+        <div id="personal-place-location" hidden>
+          <p>Tap the map to choose a location.</p>
+          <div class="road-editor-actions">
+            <button id="personal-place-center" type="button">Use map centre</button>
+            <button id="personal-place-cancel-location" type="button" hidden>Cancel move</button>
+          </div>
+        </div>
+        <div id="personal-place-choices" class="personal-place-choices" hidden></div>
+        <div id="personal-place-view" hidden>
+          <ul id="personal-place-tags" class="personal-place-tags" aria-label="Categories"></ul>
+          <p id="personal-place-view-notes" class="personal-place-notes"></p>
+          <button id="personal-place-edit" type="button">Edit place</button>
+        </div>
+        <form id="personal-place-form" hidden>
+          <fieldset id="personal-place-fields">
+            <label>Name <input id="personal-place-name" type="text" required></label>
+            <fieldset class="personal-place-categories">
+              <legend>Categories</legend>
+              <div id="personal-place-categories"></div>
+            </fieldset>
+            <label id="personal-place-primary-field" hidden>Map icon <select id="personal-place-primary"></select></label>
+            <details id="personal-place-notes-section" class="rating-note">
+              <summary>Personal notes</summary>
+              <textarea id="personal-place-notes" aria-label="Personal notes" rows="3"></textarea>
+            </details>
+            <div class="road-editor-actions">
+              <button id="personal-place-move" type="button">Move on map</button>
+              <button id="personal-place-delete" type="button" hidden>Delete place</button>
+            </div>
+            <div class="personal-place-footer">
+              <button id="personal-place-save" type="submit">Save place</button>
+            </div>
+          </fieldset>
+        </form>
+        <p id="personal-place-message" role="status"></p>
       </section>
       <section id="map-status" class="map-status" aria-label="Map status">
         <p id="map-message" role="status">Loading map…</p>

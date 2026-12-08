@@ -7,7 +7,7 @@ import {
 
 import { roadLabelPaint } from './map-labels';
 import {
-  ratingLevels, ratingRangeEpsilon, ratingRoadPieces, reverseRange, sameLine, type RatingPiece, type RoadRange,
+  ratingLevels, ratingRangeEpsilon, ratingRoadPieces, reverseRange, sameLine, type RatingLevel, type RatingPiece, type RoadRange,
 } from './road-rating';
 import { positionLine } from './geography';
 import { splitAtRoadJunctions } from './rated-road-geometry';
@@ -193,17 +193,28 @@ export function initAtlasRoadLayers(map: Map) {
     return [...new Set(visible.flatMap(({ wayId }) => wayId === undefined ? [] : [wayId]))];
   }
 
+  let ratedRoadFilter: ExpressionSpecification | boolean = true;
+  let enabledRatings = Object.keys(ratingLevels) as RatingLevel[];
+  function filterRatings() {
+    const filter: ExpressionSpecification = ['all', ratedRoadFilter, ['in', ['get', 'level'], ['literal', enabledRatings]]];
+    for (const id of [ratingCasingId, ratingLineId]) map.setFilter(id, filter);
+  }
+
   function filter(surfaces: Surface[], hidden: (keyof typeof roadMarkings)[]) {
-    const ratedFilter: ExpressionSpecification = ['all', ['in', ['get', 'surface'], ['literal', surfaces]],
+    ratedRoadFilter = ['all', ['in', ['get', 'surface'], ['literal', surfaces]],
       ...hidden.map(key => ['!=', ['get', key], true] as ExpressionSpecification)];
-    const filter: ExpressionSpecification = ['all', visibleRoadClass, ratedFilter];
+    const filter: ExpressionSpecification = ['all', visibleRoadClass, ratedRoadFilter];
     for (const id of [casingId, lineId, labelId]) map.setFilter(id, filter);
-    for (const id of [ratingCasingId, ratingLineId]) map.setFilter(id, ratedFilter);
+    filterRatings();
     for (const key of markings) map.setFilter(`${sourceId}-${key}`, ['all', filter, ['==', ['get', key], true]]);
   }
 
   return {
     display, filter, lineId, ratingLineId,
+    filterRatings(levels: RatingLevel[]) {
+      enabledRatings = levels;
+      filterRatings();
+    },
     displayRatings(pieces: readonly RatingPiece[]) {
       ratings = pieces;
       updateRatings();

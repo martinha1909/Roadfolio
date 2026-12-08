@@ -1,6 +1,7 @@
 import type { MappedRoad, Road, RoadEdits } from './road';
 import type { Coordinates } from './geography';
 import type { AtlasRatings, RatingEdit } from './road-rating';
+import type { PersonalPlace } from './personal-place';
 
 export type RoadIdentity = { id: string; name?: string; signed?: boolean };
 
@@ -17,8 +18,8 @@ function roadLookupParams([lon, lat]: Coordinates, wayIds: number[], name?: stri
   return query;
 }
 
-async function request<T>(path = '', method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
-  const url = new URL(`./api/roads${path}`, document.baseURI);
+async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  const url = new URL(`./api${path}`, document.baseURI);
   let response: Response;
   const timeout = AbortSignal.timeout(22_000);
   try {
@@ -37,35 +38,42 @@ async function request<T>(path = '', method = 'GET', body?: unknown, signal?: Ab
   return data as T;
 }
 
+export function newAtlasId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+}
+
 export const atlasClient = {
-  list: () => request<Road[]>(),
-  ratings: () => request<AtlasRatings>('/ratings'),
-  saveRating: (edit: RatingEdit) => request<AtlasRatings>('/ratings', 'PUT', edit),
+  places: (signal?: AbortSignal) => request<PersonalPlace[]>('/places', 'GET', undefined, signal),
+  savePlace: ({ id, ...edit }: PersonalPlace) => request<PersonalPlace>(`/places/${id}`, 'PUT', edit),
+  removePlace: ({ id, version }: PersonalPlace) => request<Record<string, never>>(`/places/${id}`, 'DELETE', { version }),
+  list: () => request<Road[]>('/roads'),
+  ratings: () => request<AtlasRatings>('/roads/ratings'),
+  saveRating: (edit: RatingEdit) => request<AtlasRatings>('/roads/ratings', 'PUT', edit),
   named: (signal: AbortSignal) => request<{ id: string; name: string; center: Coordinates; wayId: number | null }[]>(
-    '?named', 'GET', undefined, signal),
+    '/roads?named', 'GET', undefined, signal),
   get: (id: string, [lon, lat]: Coordinates, signal?: AbortSignal) =>
-    request<Road>(`/${encodeURIComponent(id)}?lon=${lon}&lat=${lat}`, 'GET', undefined, signal),
+    request<Road>(`/roads/${encodeURIComponent(id)}?lon=${lon}&lat=${lat}`, 'GET', undefined, signal),
   identify: (point: Coordinates, wayIds: number[], name: string, signal: AbortSignal) =>
-    request<{ road: RoadIdentity; matches: number[] }[]>(`/identify?${roadLookupParams(point, wayIds, name)}`,
+    request<{ road: RoadIdentity; matches: number[] }[]>(`/roads/identify?${roadLookupParams(point, wayIds, name)}`,
       'GET', undefined, signal),
   searchName: ([lon, lat]: Coordinates, q: string, signal: AbortSignal) =>
     request<{ id: string; name: string; center: Coordinates; wayId: number }[]>(
-      `/search-name?${new URLSearchParams({ lon: String(lon), lat: String(lat), q })}`, 'GET', undefined, signal),
+      `/roads/search-name?${new URLSearchParams({ lon: String(lon), lat: String(lat), q })}`, 'GET', undefined, signal),
   searchNumberedRoute: ([lon, lat]: Coordinates, q: string, signal: AbortSignal) =>
     request<{ id: string; name: string; detail: string; countryCode: string; center: Coordinates; wayId: number }[]>(
-      `/search-route?${new URLSearchParams({ lon: String(lon), lat: String(lat), q })}`, 'GET', undefined, signal),
+      `/roads/search-route?${new URLSearchParams({ lon: String(lon), lat: String(lat), q })}`, 'GET', undefined, signal),
   resolve: (point: Coordinates, wayIds: number[], name?: string, signal?: AbortSignal) =>
-    request<{ road: MappedRoad; matches: number[] }[]>(`/resolve?${roadLookupParams(point, wayIds, name)}`,
+    request<{ road: MappedRoad; matches: number[] }[]>(`/roads/resolve?${roadLookupParams(point, wayIds, name)}`,
       'GET', undefined, signal),
   nearby: ([lon, lat]: Coordinates, wayIds: number[], probes: Coordinates[]) => {
     const query = new URLSearchParams({ lon: String(lon), lat: String(lat), scan: 'false' });
     wayIds.forEach(id => query.append('way', String(id)));
     probes.forEach(point => query.append('probe', point.map(value => value.toFixed(6)).join(',')));
-    return request<MappedRoad[]>(`/nearby?${query}`);
+    return request<MappedRoad[]>(`/roads/nearby?${query}`);
   },
-  save: (road: Road, { details, stretches }: RoadEdits, reset = false) => request<Road>(`/${road.id}`, 'PUT', {
+  save: (road: Road, { details, stretches }: RoadEdits, reset = false) => request<Road>(`/roads/${road.id}`, 'PUT', {
     version: road.version, details, stretches, ...(road.kind === 'added' ? { line: road.line }
       : { sourceRevision: road.sourceRevision, reset }),
   }),
-  remove: (road: Road) => request<Record<string, never>>(`/${road.id}`, 'DELETE', { version: road.version }),
+  remove: (road: Road) => request<Record<string, never>>(`/roads/${road.id}`, 'DELETE', { version: road.version }),
 };

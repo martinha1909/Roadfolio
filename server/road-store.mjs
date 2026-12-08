@@ -11,6 +11,11 @@ export function openRoadStore(path) {
       version INTEGER NOT NULL,
       body TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS personal_places (
+      id TEXT PRIMARY KEY,
+      version INTEGER NOT NULL,
+      body TEXT NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS road_rating_state (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       version INTEGER NOT NULL
@@ -37,6 +42,12 @@ export function openRoadStore(path) {
   const saveRating = db.prepare('INSERT INTO road_rating_pieces VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET body = excluded.body');
   const removeRating = db.prepare('DELETE FROM road_rating_pieces WHERE key = ?');
   const advanceRatings = db.prepare('UPDATE road_rating_state SET version = version + 1 WHERE id = 1');
+
+  const listPlaces = db.prepare('SELECT body FROM personal_places ORDER BY id');
+  const findPlace = db.prepare('SELECT body FROM personal_places WHERE id = ?');
+  const insertPlace = db.prepare('INSERT INTO personal_places VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING');
+  const updatePlace = db.prepare('UPDATE personal_places SET version = ?, body = ? WHERE id = ? AND version = ?');
+  const deletePlace = db.prepare('DELETE FROM personal_places WHERE id = ? AND version = ?');
 
   function ratings() {
     const rows = listRatings.all();
@@ -93,6 +104,15 @@ export function openRoadStore(path) {
       advanceRatings.run();
       return ratings();
     }),
+    places: () => listPlaces.all().map(({ body }) => JSON.parse(body)),
+    savePlace(place, expectedVersion) {
+      const body = JSON.stringify(place);
+      const result = expectedVersion === 0
+        ? insertPlace.run(place.id, place.version, body)
+        : updatePlace.run(place.version, body, place.id, expectedVersion);
+      return result.changes === 1 || findPlace.get(place.id)?.body === body;
+    },
+    removePlace: (id, version) => deletePlace.run(id, version).changes === 1 || !findPlace.get(id),
     close: () => db.close(),
   };
 }
