@@ -5,7 +5,74 @@ import { normalizeRoadName, roadNameSearchRadius } from '../src/road-search.ts';
 const ttl = 5 * 60_000;
 const routeMember = member => member.type === 'way' && !/^(alternate|detour|link|spur|proposed)$/.test(member.role);
 
-function orderWays(ways) {
+function wayDirection(way) {
+  const { oneway, junction } = way.tags;
+  if (oneway === '-1') return -1;
+  if (['yes', '1', 'true'].includes(oneway) || (!oneway && junction === 'roundabout')) return 1;
+  return 0;
+}
+
+function throughRoute(ways, endpoints, terminals) {
+  if (terminals.length !== 2 || ![...endpoints.values()].some(ways => ways.size > 2)) return;
+
+  function findPath(start, finish) {
+    const queue = [start];
+    const previous = new Map([[start, null]]);
+    for (const node of queue) {
+      if (node === finish) {
+        const path = [];
+        for (let at = finish; at !== start;) {
+          const step = previous.get(at);
+          path.push(step);
+          at = step.from;
+        }
+        return path.reverse();
+      }
+      for (const way of endpoints.get(node)) {
+        const reverse = node !== way.nodes[0];
+        if (wayDirection(way) === (reverse ? 1 : -1)) continue;
+        const next = way.nodes[reverse ? 0 : way.nodes.length - 1];
+        if (previous.has(next)) continue;
+        previous.set(next, { way, reverse, from: node });
+        queue.push(next);
+      }
+    }
+  }
+
+  const [first, last] = terminals.map(({ node }) => node);
+  const path = findPath(first, last) ?? findPath(last, first);
+  if (!path) return;
+  const included = new Set(path.map(step => step.way.id));
+  const alignment = new Map(path.map(({ from }, index) => [from, index]));
+  const end = path.at(-1);
+  alignment.set(end.way.nodes[end.reverse ? 0 : end.way.nodes.length - 1], path.length);
+
+  // Omit only opposing one-way chains that leave and rejoin the through alignment.
+  const alternatives = new Map();
+  const arrivals = new Set();
+  for (const way of ways) {
+    if (included.has(way.id)) continue;
+    const direction = wayDirection(way);
+    if (!direction) return;
+    const [from, to] = direction === 1 ? [way.nodes[0], way.nodes.at(-1)] : [way.nodes.at(-1), way.nodes[0]];
+    if (alternatives.has(from) || arrivals.has(to)) return;
+    alternatives.set(from, to);
+    arrivals.add(to);
+  }
+  let covered = 0;
+  for (const start of alternatives.keys()) {
+    if (arrivals.has(start)) continue;
+    let finish = start;
+    while (alternatives.has(finish)) {
+      finish = alternatives.get(finish);
+      covered++;
+    }
+    if (!(alignment.get(start) > alignment.get(finish))) return;
+  }
+  if (covered === alternatives.size) return path;
+}
+
+function orderWays(ways, signedRoute) {
   const remaining = new Map(ways.map(way => [way.id, way]));
   const endpoints = new Map();
   for (const way of ways) {
@@ -15,9 +82,12 @@ function orderWays(ways) {
     }
   }
 
-  const ordered = [];
   const terminals = ways.flatMap(way => [way.nodes[0], way.nodes.at(-1)]
     .filter(node => endpoints.get(node).size === 1).map(node => ({ node, way })));
+  const through = signedRoute && throughRoute(ways, endpoints, terminals);
+  if (through) return through;
+
+  const ordered = [];
   let terminalIndex = 0;
   let next;
   let at;
@@ -140,7 +210,7 @@ export function createRoadIdentities(loadWays, isMappedWay, sourceRoad) {
     const sources = new Map(ways.map(way => [way.id, sourceRoad(way)]));
     const usable = ways.filter(way => sources.get(way.id));
     if (!usable.length) return;
-    const ordered = orderWays(usable);
+    const ordered = orderWays(usable, Boolean(route));
     const { id: localId, anchor, name } = namedRoadIdentity(named.filter(way => sources.get(way.id)), ref);
     if (!route && usable.length === 1) return remember(localId, sources.get(anchor));
     const pieces = ordered.map(({ way, reverse }) => {
@@ -157,11 +227,50 @@ export function createRoadIdentities(loadWays, isMappedWay, sourceRoad) {
       if (pieces.some(piece => piece.details[key] !== providerDetails[key])) providerDetails[key] = 'unknown';
     }
     const sourceRevision = createHash('sha256').update(JSON.stringify({ pieces, providerDetails })).digest('hex');
-    return remember(id, {
+    const road = {
       id, sourceRevision, kind: 'mapped', wayId: anchor, roadClass: first.roadClass, version: 0, line: first.line,
       pieces, providerDetails, details: {}, stretches: [],
       ...(route ? { route: { relationId: route.id, network: route.tags.network, ref: route.tags.ref } } : {}),
-    });
+    };
+    return route ? road : remember(id, road);
+  }
+
+  async function routeConnectors(road, ways, point) {
+    const routeRef = routeTokens(road.route.ref);
+    if (routeRef.length !== 1) return [];
+    const ref = routeRef[0];
+    const gapEnds = new Map();
+    function endNode(id, coord) {
+      const way = ways.get(id);
+      const { lon, lat } = way.geometry[0];
+      return coord[0] === lon && coord[1] === lat ? way.nodes[0] : way.nodes.at(-1);
+    }
+    for (let index = 1; index < road.pieces.length; index++) {
+      const previous = road.pieces[index - 1];
+      const next = road.pieces[index];
+      const from = previous.line.at(-1);
+      const to = next.line[0];
+      const distance = geographicDistance(from, to);
+      if (distance <= 1 || distance > 50) continue;
+      const ends = [endNode(previous.wayId, from), endNode(next.wayId, to)].sort((a, b) => a - b);
+      if (ends[0] !== ends[1]) gapEnds.set(ends.join(','), ends);
+    }
+    if (!gapEnds.size) return [];
+
+    // Recover a mapped route piece only when it directly connects both open ends.
+    const nodes = [...new Set([...gapEnds.values()].flat())].join(',');
+    const query = `node(id:${nodes})->.ends; way(bn.ends)["highway"]["ref"]; out geom;`;
+    const nearby = await loadWays(query, point).catch(() => []);
+    const connectors = new Map();
+    for (const way of nearby) {
+      if (!usableWay(way) || ways.has(way.id) || !sourceRoad(way)) continue;
+      const refs = routeTokens(way.tags.ref);
+      if (refs.length !== 1 || refs[0] !== ref) continue;
+      const key = [way.nodes[0], way.nodes.at(-1)].sort((a, b) => a - b).join(',');
+      if (!gapEnds.has(key)) continue;
+      connectors.set(key, connectors.has(key) ? null : way);
+    }
+    return [...connectors.values()].filter(Boolean);
   }
 
   async function loadRoute(id, point, knownRoute) {
@@ -172,7 +281,12 @@ export function createRoadIdentities(loadWays, isMappedWay, sourceRoad) {
     if (route?.tags?.route !== 'road' || !route.tags.network || !route.tags.ref) return;
     const ways = new Map(elements.filter(usableWay).map(way => [way.id, way]));
     const members = [...new Set(route.members.filter(routeMember).map(member => member.ref))];
-    return makeRoad(members.map(id => ways.get(id)).filter(Boolean), route);
+    const memberWays = members.map(id => ways.get(id)).filter(Boolean);
+    let road = makeRoad(memberWays, route);
+    if (!road) return;
+    const connectors = await routeConnectors(road, ways, point);
+    if (connectors.length) road = makeRoad([...memberWays, ...connectors], route);
+    return remember(road.id, road);
   }
 
   async function loadConnected(seeds, key, value, point, summaries) {

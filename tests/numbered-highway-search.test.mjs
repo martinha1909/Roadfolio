@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRoadIdentities } from '../server/road-identities.mjs';
 import { numberedHighwayQuery } from '../src/road-search.ts';
+import { isValidRatingRange } from '../src/road-rating.ts';
+import { positionRoadLines } from '../src/geography.ts';
+import { roadLines } from '../src/road.ts';
 
 test('direct search requires a provincial highway reference', () => {
   for (const query of ['QC-301', 'qc‑301', 'Route 301, Québec, Canada']) {
@@ -33,4 +36,73 @@ test('a numbered lookup returns a route identity without a geocoder or full geom
   assert.equal(queries.length, 1);
   assert.match(queries[0], /\["network"="CA:QC:R"\]\["ref"="301"\]/);
   assert.match(queries[0], /out center/);
+});
+
+test('a signed route uses one connected alignment through opposing carriageways', async () => {
+  const { road, points } = await fixtureRoute();
+  assert.deepEqual(roadLines(road), [
+    [points[1], points[2]], [points[2], points[3]], [points[3], points[4]],
+  ]);
+  assert.ok(isValidRatingRange({ from: 0, to: 1 }, positionRoadLines(roadLines(road))));
+});
+
+test('a signed route preserves a real data gap', async () => {
+  const { road } = await fixtureRoute(true);
+  assert.equal(road.pieces.length, 6);
+  assert.equal(isValidRatingRange({ from: 0, to: 1 }, positionRoadLines(roadLines(road))), false);
+});
+
+async function fixtureRoute(disconnected = false) {
+  const points = {
+    1: [-79.4, 45.4], 2: [-79.3, 45.4], 3: [-79.2, 45.4], 4: [-79.1, 45.4],
+    5: [-79.25, 45.401], 6: [-79, 45.4], 7: [-78.9, 45.4],
+  };
+  const way = (id, nodes, oneway) => ({
+    id, nodes, type: 'way', tags: { highway: 'primary', name: 'Highway 60', oneway },
+  });
+  const ways = [
+    way(11, [1, 2]),
+    way(12, [3, 5], 'yes'),
+    way(13, [2, 3], 'yes'),
+    way(14, [5, 2], 'yes'),
+    way(15, [4, 3]),
+  ];
+  if (disconnected) ways.push(way(16, [6, 7]));
+  const relation = {
+    id: 1, type: 'relation', tags: { route: 'road', name: 'Highway 60', network: 'CA:ON:primary', ref: '60' },
+    members: ways.map(({ id }) => ({ type: 'way', ref: id, role: '' })),
+  };
+  const lookup = createRoadIdentities(async () => [relation, ...ways], () => true, ({ id, nodes, tags }) => ({
+    wayId: id, line: nodes.map(node => points[node]), providerDetails: { name: tags.name },
+  }));
+  return { road: await lookup.byIdentity('mapped-route-1', points[1]), points };
+}
+
+test('a missing route member is recovered only from an existing matching connector', async () => {
+  const points = [[-77.398, 45.48], [-77.398, 45.47975], [-77.398, 45.47971], [-77.398, 45.478]];
+  const way = (id, nodes, ref) => ({
+    id, nodes, type: 'way', tags: { highway: 'secondary', name: 'Brudenell Road', ref },
+    geometry: nodes.map(node => ({ lon: points[node - 1][0], lat: points[node - 1][1] })),
+  });
+  const members = [way(20, [1, 2], 'CR 512'), way(21, [3, 4], 'CR 512')];
+  const relation = {
+    id: 1, type: 'relation', tags: { route: 'road', name: 'County Road 512', network: 'CA:ON:Renfrew', ref: '512' },
+    members: members.map(({ id }) => ({ type: 'way', ref: id, role: '' })),
+  };
+  for (const [connectors, expected] of [
+    [[way(22, [3, 2], '512')], [20, 22, 21]],
+    [[way(22, [3, 2], '511')], [20, 21]],
+    [[way(22, [3, 2], '512'), way(23, [3, 2], '512')], [20, 21]],
+  ]) {
+    const lookup = createRoadIdentities(async query => {
+      if (query.startsWith('rel(')) return [relation, ...members];
+      assert.match(query, /node\(id:2,3\)/);
+      return connectors;
+    }, () => true, ({ id, geometry, tags }) => ({
+      wayId: id, line: geometry.map(({ lon, lat }) => [lon, lat]), providerDetails: { name: tags.name },
+    }));
+    const road = await lookup.byIdentity('mapped-route-1', points[0]);
+    assert.deepEqual(road.pieces.map(piece => piece.wayId), expected);
+    assert.equal(isValidRatingRange({ from: 0, to: 1 }, positionRoadLines(roadLines(road))), expected.length === 3);
+  }
 });
