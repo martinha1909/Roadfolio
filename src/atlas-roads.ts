@@ -1,4 +1,4 @@
-import type { LineString } from 'geojson';
+import type { LineString, MultiLineString } from 'geojson';
 import type { ExpressionSpecification, GeoJSONSource, Map } from 'maplibre-gl';
 import {
   hasDetails, requiresSpecializedVehicle, roadClassForHighway, roadSections, roadWayIds,
@@ -10,7 +10,10 @@ import {
   ratingLevels, ratingRangeEpsilon, ratingRoadPieces, reverseRange, sameLine, type RatingPiece, type RoadRange,
 } from './road-rating';
 import { positionLine } from './geography';
-import { explorationRoad, roadClassVisibility, roadColor, roadMarkingPaint, roadMarkings, roadOpacity, roadWidth } from './road-style';
+import { splitAtRoadJunctions } from './rated-road-geometry';
+import {
+  explorationRoad, ratingDrawOrder, ratingWidth, roadClassVisibility, roadColor, roadMarkingPaint, roadMarkings, roadOpacity, roadWidth,
+} from './road-style';
 
 const sourceId = 'roadfolio-atlas-roads';
 const casingId = 'roadfolio-atlas-road-casing';
@@ -26,7 +29,10 @@ const roadLineOpacity = roadOpacity(atlasRoadClass);
 
 export function initAtlasRoadLayers(map: Map) {
   map.addSource(sourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  map.addSource(ratingSourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  // Keep short rated pieces in overview tiles while letting MapLibre simplify each
+  // line at the tile's zoom. Junctions and rating endpoints are separate line ends.
+  map.addSource(ratingSourceId, { type: 'geojson', tolerance: 0.05, maxzoom: 20,
+    data: { type: 'FeatureCollection', features: [] } });
   const before = map.getStyle().layers.find(layer => layer.type === 'symbol' && layer['source-layer'] === 'transportation_name')?.id;
   const lineLayout = { 'line-cap': 'round', 'line-join': 'round' } as const;
   for (const [id, part] of [[casingId, 'casing'], [lineId, 'line']] as const) {
@@ -42,12 +48,11 @@ export function initAtlasRoadLayers(map: Map) {
   }
   for (const [id, part] of [[ratingCasingId, 'casing'], [ratingLineId, 'line']] as const) {
     map.addLayer({
-      id, type: 'line', source: ratingSourceId, layout: { ...lineLayout, 'line-cap': 'butt', visibility: 'none' },
-      filter: visibleRoadClass,
+      id, type: 'line', source: ratingSourceId,
+      layout: { ...lineLayout, 'line-cap': 'butt', 'line-sort-key': ratingDrawOrder(atlasRoadClass), visibility: 'none' },
       paint: {
         'line-color': ['get', part === 'line' ? 'color' : 'casing'],
-        'line-width': roadWidth(part, atlasRoadClass, part === 'line' ? 1.24 : 1.38),
-        'line-opacity': roadLineOpacity,
+        'line-width': ratingWidth(part, atlasRoadClass),
       },
     }, before);
   }
@@ -114,9 +119,13 @@ export function initAtlasRoadLayers(map: Map) {
   function updateRatings() {
     const saved = new globalThis.Map(ratings.map(piece => [piece.key, piece]));
     const visibleByRoad = new globalThis.Map<string, typeof visible>();
+    const nearbyRoads: typeof visible = [];
     for (const section of visible) {
       const key = section.wayId === undefined ? section.roadId : `way-${section.wayId}`;
-      if (!saved.has(key)) continue;
+      if (!saved.has(key)) {
+        nearbyRoads.push(section);
+        continue;
+      }
       const lookup = `${section.roadId}:${key}`;
       const sections = visibleByRoad.get(lookup) ?? [];
       sections.push(section);
@@ -135,7 +144,7 @@ export function initAtlasRoadLayers(map: Map) {
         })));
       }
     }
-    const features = ratings.flatMap(piece => {
+    const fragments = [...ratings].sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0).flatMap(piece => {
       const path = positionLine(piece.line);
       const stylesForPiece = styles.get(piece.key) ?? [{ from: 0, to: 1, details: piece.details }];
       return piece.ratings.flatMap(rating => stylesForPiece.flatMap(section => {
@@ -143,8 +152,7 @@ export function initAtlasRoadLayers(map: Map) {
         const to = Math.min(rating.to, section.to);
         if (to - from <= ratingRangeEpsilon) return [];
         return [{
-          type: 'Feature' as const,
-          geometry: { type: 'LineString', coordinates: path.section(from, to) } satisfies LineString,
+          line: path.section(from, to),
           properties: {
             roadId: piece.roadId,
             roadClass: piece.roadClass ?? (piece.wayId === undefined ? 'local' : inferredClasses.get(piece.wayId) ?? 'local'),
@@ -159,6 +167,12 @@ export function initAtlasRoadLayers(map: Map) {
         }];
       }));
     });
+    const geometry = splitAtRoadJunctions(fragments.map(fragment => fragment.line), nearbyRoads.map(road => road.line));
+    const features = fragments.map(({ properties }, index) => ({
+      type: 'Feature' as const,
+      geometry: { type: 'MultiLineString', coordinates: geometry[index] } satisfies MultiLineString,
+      properties: { ...properties, order: index / fragments.length },
+    }));
     map.getSource<GeoJSONSource>(ratingSourceId)?.setData({ type: 'FeatureCollection', features });
   }
 
@@ -180,9 +194,11 @@ export function initAtlasRoadLayers(map: Map) {
   }
 
   function filter(surfaces: Surface[], hidden: (keyof typeof roadMarkings)[]) {
-    const filter: ExpressionSpecification = ['all', visibleRoadClass, ['in', ['get', 'surface'], ['literal', surfaces]],
+    const ratedFilter: ExpressionSpecification = ['all', ['in', ['get', 'surface'], ['literal', surfaces]],
       ...hidden.map(key => ['!=', ['get', key], true] as ExpressionSpecification)];
-    for (const id of [casingId, lineId, labelId, ratingCasingId, ratingLineId]) map.setFilter(id, filter);
+    const filter: ExpressionSpecification = ['all', visibleRoadClass, ratedFilter];
+    for (const id of [casingId, lineId, labelId]) map.setFilter(id, filter);
+    for (const id of [ratingCasingId, ratingLineId]) map.setFilter(id, ratedFilter);
     for (const key of markings) map.setFilter(`${sourceId}-${key}`, ['all', filter, ['==', ['get', key], true]]);
   }
 

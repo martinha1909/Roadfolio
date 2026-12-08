@@ -13,6 +13,7 @@ import {
 } from './road';
 
 type Mode = DrawingMode | 'pick' | 'rating';
+const maxRatedRoadHits = 8;
 
 function roadChoiceLabel(road: Road, point: Coordinates): string {
   const title = wholeRoadDetails(road).name || 'Unnamed road';
@@ -541,9 +542,15 @@ export function initRoadEditor(
       const ratedIds = [...new Set(map.queryRenderedFeatures(area, { layers: [atlas.ratingLineId] })
         .map(feature => String(feature.properties.roadId)))];
       if (ratedIds.length) {
+        const zoom = map.getZoom();
+        if (zoom < 10 || (ratedIds.length > maxRatedRoadHits && zoom < map.getMaxZoom())) {
+          map.easeTo({ center: point, zoom: Math.min(map.getMaxZoom(), Math.max(10, zoom + 2)) });
+          return;
+        }
         void run(async () => {
           message('Loading rated road…');
-          const hits = await Promise.all(ratedIds.map(id => roads.find(road => road.id === id) ?? atlasClient.get(id, point)));
+          const hits = await Promise.all(ratedIds.slice(0, maxRatedRoadHits)
+            .map(id => roads.find(road => road.id === id) ?? atlasClient.get(id, point)));
           selectHits(hits, point);
         });
         return;

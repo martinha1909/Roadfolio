@@ -60,13 +60,38 @@ function byRoadClass(roadClass: ExpressionSpecification, at: (tier: RoadClass) =
     'secondary', at('secondary'), 'link', at('link'), 'service', at('service'), at('local')];
 }
 
-export function roadWidth(part: 'line' | 'casing', roadClass: ExpressionSpecification, scale = 1): ExpressionSpecification {
+export function roadWidth(part: 'line' | 'casing', roadClass: ExpressionSpecification): ExpressionSpecification {
   const width: ExpressionSpecification = ['interpolate', ['linear'], ['zoom']];
   for (const [index, zoom] of zoomStops.entries()) {
     const at = (tier: RoadClass) => roadClasses[tier].line[index] + (part === 'casing' ? roadClasses[tier].casing[index] : 0);
-    width.push(zoom, byRoadClass(roadClass, tier => at(tier) * scale));
+    width.push(zoom, byRoadClass(roadClass, at));
   }
   return width;
+}
+
+export function ratingWidth(part: 'line' | 'casing', roadClass: ExpressionSpecification): ExpressionSpecification {
+  const casing = part === 'casing';
+  const width: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'],
+    0, casing ? 2.7 : 2.1,
+    2, casing ? 2.85 : 2.2,
+    3.5, casing ? 3.3 : 2.65,
+    5, casing ? 3.5 : 2.8,
+    8, casing ? 3.95 : 3.2,
+    10, casing ? 4.05 : 3.25,
+  ];
+  for (const [index, zoom] of zoomStops.entries()) {
+    if (zoom <= 10) continue;
+    width.push(zoom, byRoadClass(roadClass, tier => {
+      const style = roadClasses[tier];
+      const fill = Math.max(2, style.line[index] * 1.24);
+      return casing ? fill + Math.max(0.9, style.casing[index] * 1.38) : fill;
+    }));
+  }
+  return width;
+}
+
+export function ratingDrawOrder(roadClass: ExpressionSpecification): ExpressionSpecification {
+  return ['+', byRoadClass(roadClass, tier => tiers.length - tiers.indexOf(tier)), ['get', 'order']];
 }
 
 export function roadOpacity(roadClass: ExpressionSpecification): ExpressionSpecification {
