@@ -181,11 +181,11 @@ export function roadApi() {
 
     async function editRatings(request) {
       const edit = await readEdit(request, ['version', ...roadReferenceKeys,
-        'range', 'ranges', 'wholeRoad', 'value', 'clearOldGeometry']);
-      const { id, point, range, ranges, wholeRoad, value, clearOldGeometry } = edit;
+        'range', 'ranges', 'routeRanges', 'wholeRoad', 'value', 'clearOldGeometry']);
+      const { id, point, range, ranges, routeRanges, wholeRoad, value, clearOldGeometry } = edit;
       if (!isRoadReference(edit)) throw new RequestError(400, 'Choose a road to rate.');
       if (clearOldGeometry === true) {
-        if (range !== undefined || ranges !== undefined || wholeRoad !== undefined || value !== undefined) {
+        if (range !== undefined || ranges !== undefined || routeRanges !== undefined || wholeRoad !== undefined || value !== undefined) {
           throw new RequestError(400, 'Removing older ratings must be a separate action.');
         }
       } else if (clearOldGeometry !== undefined
@@ -197,7 +197,7 @@ export function roadApi() {
       let selectedRoad;
       const updated = store.updateRatings(edit.version, pieces => {
         const current = currentRoad(road, edit);
-        if (!clearOldGeometry && !isValidRoadSelection(edit, positionRoadLines(roadLines(current)))) {
+        if (!clearOldGeometry && ((routeRanges && !current.route) || !isValidRoadSelection(edit, positionRoadLines(roadLines(current))))) {
           throw new RequestError(400, wholeRoad ? 'This road has no ratable geometry.' : 'Choose endpoints on a continuous part of the road.');
         }
         selectedRoad = current;
@@ -236,13 +236,13 @@ export function roadApi() {
 
     async function createDrive(id, month, reference, selection) {
       if (!isRoadReference(reference) || !selection || typeof selection !== 'object'
-          || Object.keys(selection).some(key => !['wholeRoad', 'range', 'ranges'].includes(key))) {
+          || Object.keys(selection).some(key => !['wholeRoad', 'range', 'ranges', 'routeRanges'].includes(key))) {
         throw new RequestError(400, 'Choose the road stretch you drove.');
       }
       const road = await getRoad(reference.id, reference.point);
       return store.saveDrive(id, month, () => {
         const current = currentRoad(road, reference);
-        if (!isValidRoadSelection(selection, positionRoadLines(roadLines(current)))) {
+        if ((selection.routeRanges && !current.route) || !isValidRoadSelection(selection, positionRoadLines(roadLines(current)))) {
           throw new RequestError(400, 'Choose the road stretch you drove.');
         }
         return { roadId: current.id, pieces: drivePieces(roadSelectionPieces(current), selectionRanges(selection)) };

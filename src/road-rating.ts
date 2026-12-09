@@ -1,7 +1,7 @@
 import { isContinuousRoadLine, positionRoadLines, type Coordinates } from './geography.ts';
 import { roadLines, wholeRoadDetails, type Road, type RoadClass, type RoadDetails } from './road.ts';
 import {
-  overlaps, rangeOnRoad, roadSelectionPieces, roadRangeEpsilon, sameLine, wholeRoadRange,
+  overlaps, rangeOnRoad, roadSelectionPieces, roadRangeEpsilon, sameLine, sectionRanges, wholeRoadRange,
   type RoadRange, type RoadReference, type RoadSection, type RoadSelection,
 } from './road-selection.ts';
 
@@ -82,10 +82,12 @@ export function uniformRating(ranges: readonly RoadRating[], selection: RoadRang
 }
 
 export function uniformSectionRating(ranges: readonly RoadRating[], section: RoadSection, same = sameRating): RatingValue | undefined {
-  const first = uniformRating(ranges, section, same);
-  if (!section.paired) return first;
-  const second = uniformRating(ranges, section.paired, same);
-  return first && second && same(first, second) ? first : undefined;
+  const intervals = sectionRanges(section);
+  const first = uniformRating(ranges, intervals[0], same);
+  return first && intervals.slice(1).every(interval => {
+    const value = uniformRating(ranges, interval, same);
+    return value && same(first, value);
+  }) ? first : undefined;
 }
 
 export function applyRating(ratings: readonly RoadRating[], range: RoadRange, value: RatingUpdate | null): RoadRating[] {

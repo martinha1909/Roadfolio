@@ -67,7 +67,7 @@ export function initDriveHistory(
     const ranges = selectionRanges(selection);
     const shown = [...records].sort((a, b) => (b.month ?? '').localeCompare(a.month ?? '') || a.id.localeCompare(b.id))
       .flatMap(record => {
-        const coverage = driveCoverage(record, ranges);
+        const coverage = driveCoverage(record, ranges, 'routeRanges' in selection!);
         return coverage ? [{ record, coverage }] : [];
       });
     const full = shown.filter(({ coverage }) => coverage === 'full').map(({ record }) => record);

@@ -233,10 +233,27 @@ export function createRoadIdentities(loadWays, isMappedWay, sourceRoad) {
     const sourceRevision = createHash('sha256').update(JSON.stringify({ pieces, providerDetails })).digest('hex');
     const directions = route && Object.fromEntries(route.members.filter(member => routeMember(member) && member.role)
       .map(({ ref, role }) => [ref, role]));
+    const oneWays = route && Object.fromEntries(ordered.flatMap(({ way, reverse }) => {
+      const direction = wayDirection(way);
+      return direction && way.tags.junction !== 'roundabout' ? [[way.id, reverse ? -direction : direction]] : [];
+    }));
+    const junctions = {};
+    if (route) {
+      const seen = new Set(), shared = new Set();
+      for (const { way } of ordered) for (const node of way.nodes) {
+        if (seen.has(node)) shared.add(node);
+        else seen.add(node);
+      }
+      for (const { way, reverse } of ordered) {
+        const joins = way.nodes.flatMap((node, index) => shared.has(node)
+          ? [[reverse ? way.nodes.length - 1 - index : index, node]] : []);
+        if (joins.length) junctions[way.id] = Object.fromEntries(joins);
+      }
+    }
     const road = {
       id, sourceRevision, kind: 'mapped', wayId: anchor, roadClass: first.roadClass, version: 0, line: first.line,
       pieces, providerDetails, details: {}, stretches: [],
-      ...(route ? { route: { relationId: route.id, network: route.tags.network, ref: route.tags.ref, directions } } : {}),
+      ...(route ? { route: { relationId: route.id, network: route.tags.network, ref: route.tags.ref, directions, oneWays, junctions } } : {}),
     };
     return route ? road : remember(id, road);
   }

@@ -961,10 +961,27 @@ input[type="checkbox"] {
 }
 
 .road-editor #edit-exploration-stretch-toggle {
+  grid-column: 2;
   min-height: 2.5rem;
   border-color: transparent;
   background: transparent;
   color: var(--accent-strong);
+}
+
+.split-navigation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem;
+  padding-block: 0.3rem;
+}
+
+.road-editor .split-navigation p {
+  margin: 0;
+  color: inherit;
+  font-size: 0.8125rem;
+  font-weight: 620;
+  text-align: center;
 }
 
 .road-editor #edit-exploration-stretch-toggle[aria-expanded="true"] {
@@ -1361,14 +1378,19 @@ input[type="checkbox"] {
   cursor: grab;
 }
 
+.rating-handle.rating-handle-fixed {
+  cursor: default;
+}
+
 .rating-handle::before {
-  width: 0.9rem;
-  height: 0.9rem;
+  width: 1rem;
+  height: 1rem;
   box-sizing: border-box;
-  border: 2px solid #263744;
-  border-radius: 50%;
+  border: 2px solid var(--accent-strong);
+  border-radius: 0.2rem;
   background: #fff;
   box-shadow: 0 1px 4px rgb(25 38 47 / 30%);
+  transform: rotate(45deg);
   content: '';
 }
 

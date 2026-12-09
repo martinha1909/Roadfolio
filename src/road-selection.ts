@@ -2,11 +2,12 @@ import { geographicDistance, positionRoadLines, type Coordinates } from './geogr
 import { roadLines, type Road } from './road.ts';
 
 export type RoadRange = { from: number; to: number };
-export type RoadSection = RoadRange & { paired?: RoadRange };
+export type RoadSection = RoadRange & { paired?: RoadRange; routeRanges?: RoadRange[] };
 export type RoadSelection =
   | { wholeRoad: true; range?: never; ranges?: never }
   | { range: RoadRange; wholeRoad?: never; ranges?: never }
-  | { ranges: [RoadRange, RoadRange]; wholeRoad?: never; range?: never };
+  | { ranges: [RoadRange, RoadRange]; wholeRoad?: never; range?: never }
+  | { routeRanges: RoadRange[]; wholeRoad?: never; range?: never; ranges?: never };
 export type RoadReference = { id: string; roadVersion: number; sourceRevision?: string; point: Coordinates };
 
 export const wholeRoadRange = { from: 0, to: 1 } as const;
@@ -68,15 +69,18 @@ export function roadSectionAt(
   sections: readonly RoadSection[], path: ReturnType<typeof positionRoadLines>, point: Coordinates,
   fraction = path.project(point).fraction,
 ): RoadSection | undefined {
-  const intervals = (section: RoadSection) => section.paired ? [section, section.paired] : [section];
   if (path.breaks.includes(fraction)) {
     const previous = path.pointAt(fraction, true);
     if (geographicDistance(point, previous) < geographicDistance(point, path.pointAt(fraction))) {
-      return sections.find(section => intervals(section).some(range => range.to === fraction));
+      return sections.find(section => sectionRanges(section).some(range => range.to === fraction));
     }
   }
-  return sections.find(section => intervals(section).some(range => range.from <= fraction
+  return sections.find(section => sectionRanges(section).some(range => range.from <= fraction
     && (fraction < range.to || (fraction === 1 && range.to === 1))));
+}
+
+export function sectionRanges(section: RoadSection): readonly RoadRange[] {
+  return section.routeRanges ?? (section.paired ? [section, section.paired] : [section]);
 }
 
 export function isValidRoadRange(range: RoadRange, path: ReturnType<typeof positionRoadLines>): boolean {
@@ -86,10 +90,21 @@ export function isValidRoadRange(range: RoadRange, path: ReturnType<typeof posit
 }
 
 export function selectionRanges(selection: RoadSelection): readonly RoadRange[] {
+  if ('routeRanges' in selection) return selection.routeRanges;
   return selection.wholeRoad ? [wholeRoadRange] : selection.ranges ?? [selection.range];
 }
 
 export function isValidRoadSelection(selection: RoadSelection, path: ReturnType<typeof positionRoadLines>): boolean {
+  if ('routeRanges' in selection) {
+    const { routeRanges } = selection;
+    return selection.wholeRoad === undefined && selection.range === undefined && selection.ranges === undefined
+      && Array.isArray(routeRanges) && routeRanges.length > 0
+      && routeRanges.every((range, index) => range && Number.isFinite(range.from) && Number.isFinite(range.to)
+        && range.from >= 0 && range.to <= 1 && range.from < range.to
+        && !path.breaks.some(boundary => range.from < boundary && boundary < range.to)
+        && (index === 0 || routeRanges[index - 1].to <= range.from))
+      && routeRanges.reduce((sum, range) => sum + range.to - range.from, 0) * path.length >= minimumStretchLength;
+  }
   if (selection.wholeRoad === true) {
     return selection.range === undefined && selection.ranges === undefined && path.length >= minimumStretchLength;
   }

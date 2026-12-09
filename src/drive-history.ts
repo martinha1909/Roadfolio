@@ -35,10 +35,11 @@ export function uncoveredDriveRanges(ranges: readonly RoadRange[], history: read
   return missing;
 }
 
-export function driveCoverage(drive: DriveOnRoad, selected: readonly RoadRange[]): 'full' | 'partial' | 'earlier' | undefined {
+export function driveCoverage(drive: DriveOnRoad, selected: readonly RoadRange[], requireAll = false): 'full' | 'partial' | 'earlier' | undefined {
   // Either carriageway covers the same physical section.
-  if (selected.some(target => drive.ranges.some(range =>
-    range.from <= target.from + roadRangeEpsilon && range.to >= target.to - roadRangeEpsilon))) return 'full';
+  const covers = (target: RoadRange) => drive.ranges.some(range =>
+    range.from <= target.from + roadRangeEpsilon && range.to >= target.to - roadRangeEpsilon);
+  if (requireAll ? selected.every(covers) : selected.some(covers)) return 'full';
   if (selected.some(target => drive.ranges.some(range => overlaps(range, target)))) return 'partial';
   if (!drive.ranges.length && drive.unmatched) return 'earlier';
 }

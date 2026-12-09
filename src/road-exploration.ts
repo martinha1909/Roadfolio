@@ -4,13 +4,14 @@ import { dividedRoadSections, type RoadSplit } from './divided-road';
 import { initDriveHistory } from './drive-history-editor';
 import { positionRoadLines, type Coordinates } from './geography';
 import { snapRoadEndpoint } from './road-drawing';
+import { roadCorridor } from './road-corridor';
 import {
   maxRatingNoteLength, ratingLevels, ratingRangesOnRoad, ratingRoadPieces, uniformRating, uniformSectionRating,
   type AtlasRatings, type RatingChange, type RatingEdit, type RatingLevel, type RatingPiece, type RatingValue,
 } from './road-rating';
 import {
   isValidRoadRange, isValidRoadSelection, minimumStretchLength, overlaps, roadRangeEpsilon, roadSectionAt, roadSplitSections,
-  sameLine, wholeRoadRange, type RoadReference, type RoadSection, type RoadSelection, type RoadRange,
+  sameLine, sectionRanges, wholeRoadRange, type RoadReference, type RoadSection, type RoadSelection, type RoadRange,
 } from './road-selection';
 import { roadLines, type Road } from './road';
 
@@ -40,6 +41,10 @@ export function initRoadExploration(
   const undoSplit = panel.querySelector<HTMLButtonElement>('#rating-undo-split')!;
   const doneSplitting = panel.querySelector<HTMLButtonElement>('#rating-done-splitting')!;
   const extent = panel.querySelector<HTMLElement>('#rate-extent')!;
+  const splitNavigation = panel.querySelector<HTMLElement>('#split-navigation')!;
+  const splitSummary = panel.querySelector<HTMLElement>('#split-summary')!;
+  const previousSection = panel.querySelector<HTMLButtonElement>('#split-previous')!;
+  const nextSection = panel.querySelector<HTMLButtonElement>('#split-next')!;
   const cancel = panel.querySelector<HTMLButtonElement>('#rate-cancel')!;
   const options = panel.querySelector<HTMLElement>('#rating-options')!;
   const ratingStatus = panel.querySelector<HTMLElement>('#rating-status')!;
@@ -63,7 +68,7 @@ export function initRoadExploration(
   let snapshot: AtlasRatings | undefined;
   let pieces = new Map<string, RatingPiece>();
   let draft: { road: Road; reference: RoadReference; path: ReturnType<typeof positionRoadLines>;
-    divided: ReturnType<typeof dividedRoadSections> } | undefined;
+    divided: ReturnType<typeof dividedRoadSections>; corridor: ReturnType<typeof roadCorridor> } | undefined;
   let range: RoadSection = wholeRoadRange;
   let limits: RoadRange = wholeRoadRange;
   let editor: ExplorationEdit | undefined;
@@ -77,6 +82,7 @@ export function initRoadExploration(
   let sections: RoadSection[] = [];
   let reversed = false;
   let first: number | undefined;
+  let corridorEnds: [number, number] | undefined;
   let level: RatingLevel | undefined;
   let stretchEdited = false;
   const handles = new Map<Handle, Marker>();
@@ -138,25 +144,40 @@ export function initRoadExploration(
 
   function selection(): RoadSelection {
     if (scope === 'whole') return { wholeRoad: true };
+    if (range.routeRanges) return { routeRanges: range.routeRanges };
     const { from, to, paired } = range;
     return paired ? { ranges: [{ from, to }, paired] } : { range: { from, to } };
   }
 
-  function formattedLength({ from, to }: RoadRange) {
-    const metres = (to - from) * draft!.path.length;
+  function formattedLength(section: RoadSection) {
+    const metres = (section.routeRanges?.reduce((sum, item) => sum + item.to - item.from, 0)
+      ?? section.to - section.from) * draft!.path.length;
     return metres < 1000 ? `${Math.round(metres)} m` : `${distance.format(metres / 1000)} km`;
   }
 
   function lengthLabel() {
     if (scope === 'whole') return `${formattedLength(range)} of mapped road selected`;
-    return range.paired ? `${formattedLength(range)} selected in both directions` : `${formattedLength(range)} selected`;
+    return range.paired ? `${formattedLength(range)} selected in both directions`
+      : `${formattedLength(range)}${range.routeRanges ? ' of mapped road' : ''} selected`;
   }
 
-  function update() {
+  function activeSplitIndex() {
+    if (!sectionSelected) return -1;
+    const same = (a: RoadRange, b: RoadRange) => Math.abs(a.from - b.from) <= roadRangeEpsilon
+      && Math.abs(a.to - b.to) <= roadRangeEpsilon;
+    const active = sectionRanges(range);
+    return sections.findIndex(section => {
+      const ranges = sectionRanges(section);
+      return ranges.length === active.length && ranges.every((item, index) => same(item, active[index]));
+    });
+  }
+
+  function update(resetRating = false) {
     if (!draft) return;
     const hasSelection = scope !== 'split' || sectionSelected;
     const ranges = ratingRangesOnRoad(draft.road, pieces);
-    const intersects = (other: RoadRange) => overlaps(other, range) || Boolean(range.paired && overlaps(other, range.paired));
+    const activeRanges = sectionRanges(range);
+    const intersects = (other: RoadRange) => activeRanges.some(item => overlaps(other, item));
     const rated = ranges.some(intersects);
     const changed = changedPieces();
     const conflict = scope === 'whole' ? changed.length > 0 : changed.some(intersects);
@@ -167,7 +188,7 @@ export function initRoadExploration(
       ? uniformSectionRating(ranges, range, (a, b) => a.level === b.level)?.level : undefined);
     const editingRating = editor === 'rating';
     const editingNotes = editor === 'notes';
-    if (!editingRating) level = savedLevel;
+    if (!editingRating || resetRating) level = savedLevel;
     const canSave = !!snapshot && valid && !mixed && !conflict && !dragging;
     fields.hidden = Boolean(picking);
     sectionFields.hidden = !hasSelection;
@@ -180,7 +201,16 @@ export function initRoadExploration(
     wholeButton.setAttribute('aria-pressed', String(scope === 'whole'));
     stretchButton.setAttribute('aria-pressed', String(scope === 'stretch'));
     splitButton.setAttribute('aria-pressed', String(scope === 'split'));
+    const inSplit = scope === 'split' && !picking;
+    const sectionIndex = activeSplitIndex();
+    extent.hidden = inSplit;
     extent.textContent = hasSelection ? lengthLabel() : 'Tap a section on the map.';
+    splitNavigation.hidden = !inSplit;
+    previousSection.disabled = sectionIndex <= 0;
+    nextSection.disabled = sectionIndex >= sections.length - 1;
+    const sectionRating = savedLevel ? ratingLevels[savedLevel].label : rated ? 'Mixed' : 'Unrated';
+    splitSummary.textContent = sectionIndex < 0 ? `${sections.length} sections · Choose a section`
+      : `Section ${sectionIndex + 1} of ${sections.length} · ${formattedLength(range)} · ${sectionRating}`;
     ratingStatus.textContent = !snapshot ? 'Ratings are unavailable. Reopen Personal exploration to retry.'
       : conflict ? 'Road geometry changed. Earlier ratings are displayed on the old line.'
       : mixed ? 'This road has separate ratings. Choose a stretch to edit its rating.'
@@ -216,6 +246,10 @@ export function initRoadExploration(
     return (handle === 'start') !== reversed ? 'from' : 'to';
   }
 
+  function handleFraction(handle: Handle) {
+    return corridorEnds ? corridorEnds[handle === 'start' ? 0 : 1] : range[boundary(handle)];
+  }
+
   function showStretchTools(visible: boolean) {
     tools.hidden = !visible;
     toolsToggle.setAttribute('aria-expanded', String(visible));
@@ -224,6 +258,16 @@ export function initRoadExploration(
   function moveHandle(handle: Handle, fraction: number) {
     if (!draft || form.closest('fieldset')?.disabled) return;
     stretchEdited = true;
+    if (corridorEnds && draft.corridor) {
+      const ends: [number, number] = [...corridorEnds];
+      ends[handle === 'start' ? 0 : 1] = fraction;
+      const section = draft.corridor.between(...ends);
+      if (section && isValidRoadSelection({ routeRanges: section.routeRanges! }, draft.path)) {
+        corridorEnds = ends;
+        range = section;
+      }
+      return;
+    }
     const key = boundary(handle);
     const spacing = (minimumStretchLength + 0.000001) / draft.path.length;
     const next = { ...range, [key]: key === 'from'
@@ -248,7 +292,7 @@ export function initRoadExploration(
       if (!direction || !draft || picking) return;
       event.preventDefault();
       event.stopPropagation();
-      const fraction = range[boundary(name)] + direction * (event.shiftKey ? 25 : 5) / draft.path.length;
+      const fraction = handleFraction(name) + direction * (event.shiftKey ? 25 : 5) / draft.path.length;
       moveHandle(name, fraction);
       update();
     });
@@ -262,7 +306,7 @@ export function initRoadExploration(
       const { path } = draft;
       moveHandle(name, path.project(marker.getLngLat().wrap().toArray()).fraction);
       const key = boundary(name);
-      marker.setLngLat(path.pointAt(range[key], key === 'to'));
+      marker.setLngLat(path.pointAt(handleFraction(name), !corridorEnds && key === 'to'));
       previewFrame ??= requestAnimationFrame(() => {
         previewFrame = undefined;
         extent.textContent = lengthLabel();
@@ -287,8 +331,9 @@ export function initRoadExploration(
 
   function syncHandles(active: boolean) {
     const selecting = picking === 'endpoints';
-    if (!draft || !active || (selecting ? first === undefined
-      : tools.hidden || editor || scope !== 'stretch' || range.paired || !isValidRoadRange(range, draft.path))) {
+    if (!draft || !active || picking === 'splits' || (selecting ? first === undefined
+      : tools.hidden || editor || scope !== 'stretch' || range.paired
+        || (!corridorEnds && (range.routeRanges || !isValidRoadRange(range, draft.path))))) {
       for (const marker of handles.values()) marker.remove();
       handles.clear();
       if (previewFrame !== undefined) cancelAnimationFrame(previewFrame);
@@ -302,14 +347,16 @@ export function initRoadExploration(
     }
     for (const name of (selecting ? ['start'] : ['start', 'end']) as Handle[]) {
       const key = boundary(name);
-      const location = draft.path.pointAt(selecting ? first! : range[key], !selecting && key === 'to');
+      const location = draft.path.pointAt(selecting ? first! : handleFraction(name), !selecting && !corridorEnds && key === 'to');
       const current = handles.get(name);
       if (current) {
         if (current.isDraggable() === selecting) current.setDraggable(!selecting);
+        current.getElement().classList.toggle('rating-handle-fixed', selecting);
         current.getElement().tabIndex = selecting ? -1 : 0;
         if (dragging !== name) current.setLngLat(location);
       } else {
         const marker = makeHandle(name).setLngLat(location).setDraggable(!selecting).addTo(map);
+        marker.getElement().classList.toggle('rating-handle-fixed', selecting);
         marker.getElement().tabIndex = selecting ? -1 : 0;
         handles.set(name, marker);
       }
@@ -335,7 +382,7 @@ export function initRoadExploration(
     const { path, whole, section, divided } = selectionAt(road, point, driven);
     const reference: RoadReference = { id: road.id, point, roadVersion: road.version,
       sourceRevision: road.kind === 'mapped' ? road.sourceRevision : undefined };
-    draft = { road, reference, path, divided };
+    draft = { road, reference, path, divided, corridor: divided ? undefined : roadCorridor(road, path) };
     range = section ?? { from: 0, to: 0 };
     limits = range.paired && path.project(point).fraction >= range.paired.from ? range.paired : range;
     picking = undefined;
@@ -343,6 +390,7 @@ export function initRoadExploration(
     splits = [];
     sections = [];
     first = undefined;
+    corridorEnds = undefined;
     scope = whole ? 'whole' : 'stretch';
     reversed = false;
     editor = undefined;
@@ -374,12 +422,14 @@ export function initRoadExploration(
       callbacks.redraw();
       return;
     }
-    const next = { from: Math.min(first, fraction), to: Math.max(first, fraction) };
-    if (!isValidRoadRange(next, draft.path)) {
+    const next: RoadSection | undefined = draft.corridor ? draft.corridor.between(first, fraction)
+      : { from: Math.min(first, fraction), to: Math.max(first, fraction) };
+    if (!next || !isValidRoadSelection(next.routeRanges ? { routeRanges: next.routeRanges } : { range: next }, draft.path)) {
       callbacks.message('Choose two distinct endpoints on a continuous stretch.');
       return;
     }
     reversed = first > fraction;
+    corridorEnds = next.routeRanges ? [first, fraction] : undefined;
     range = next;
     scope = 'stretch';
     choose(false);
@@ -401,12 +451,39 @@ export function initRoadExploration(
     update();
   }
 
-  function loadSection(section: RoadSection) {
+  function loadSection(section: RoadSection, keepRating = false) {
+    if (section !== range) corridorEnds = undefined;
     range = section;
     sectionSelected = true;
-    editor = undefined;
+    editor = keepRating ? 'rating' : undefined;
     callbacks.message('');
-    update();
+    update(true);
+  }
+
+  function selectSplitSection(section: RoadSection, fraction: number) {
+    const keepRating = editor === 'rating';
+    if ((!sectionSelected || section !== range) && !canSwitchSection()) return false;
+    limits = section.paired && fraction >= section.paired.from ? section.paired : section;
+    if (!sectionSelected || section !== range) loadSection(section, keepRating);
+    return true;
+  }
+
+  function navigateSplit(step: -1 | 1) {
+    if (!draft || scope !== 'split' || picking) return;
+    const index = activeSplitIndex();
+    const section = sections[index + step];
+    if (!section) return;
+    const middle = (section.from + section.to) / 2;
+    if (!selectSplitSection(section, middle)) return;
+    const point = draft.path.pointAt(middle);
+    const screen = map.project(point);
+    const canvas = map.getCanvas().getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    const width = Math.min(canvas.width, box.width > canvas.width / 2 ? canvas.width : box.left - canvas.left);
+    const height = Math.min(canvas.height, box.width > canvas.width / 2 ? box.top - canvas.top : canvas.height);
+    if (screen.x < 32 || screen.x > width - 32 || screen.y < 32 || screen.y > height - 32) {
+      map.easeTo({ center: point, offset: [(width - canvas.width) / 2, (height - canvas.height) / 2] });
+    }
   }
 
   function beginSplitting() {
@@ -425,10 +502,12 @@ export function initRoadExploration(
   }
 
   function setSplits(next: RoadSplit[]) {
-    const { road, path, divided } = draft!;
+    const { road, path, divided, corridor } = draft!;
     const boundaries = [...ratingRangesOnRoad(road, pieces), ...history.records.flatMap(drive => drive.ranges)];
-    const nextSections = divided ? divided.sections(next, boundaries) : roadSplitSections(path, next.map(([fraction]) => fraction), boundaries);
+    const nextSections = corridor ? corridor.sections(next)
+      : divided ? divided.sections(next, boundaries) : roadSplitSections(path, next.map(([fraction]) => fraction), boundaries);
     if (!nextSections) return false;
+    if (corridor && next.length > splits.length && nextSections.length <= sections.length) return false;
     splits = next;
     sections = nextSections;
     return true;
@@ -439,7 +518,7 @@ export function initRoadExploration(
     scope = 'split';
     sectionSelected = false;
     editor = undefined;
-    callbacks.message('Tap a section to explore it.');
+    callbacks.message('Tap a section on the map or choose Next.');
     update();
     toolsToggle.focus({ preventScroll: true });
   }
@@ -454,15 +533,17 @@ export function initRoadExploration(
     if (picking === 'endpoints') {
       pickEndpoint(fraction);
     } else if (picking === 'splits') {
-      const split: RoadSplit | undefined = draft.divided ? draft.divided.pair(fraction) : [fraction];
+      const split: RoadSplit | undefined = draft.corridor ? draft.corridor.splitAt(fraction)
+        : draft.divided ? draft.divided.pair(fraction) : [fraction];
       if (!split) {
         callbacks.message('The opposite carriageway could not be matched here.');
         return true;
       }
       const section = roadSectionAt(sections, draft.path, event.lngLat.wrap().toArray(), fraction);
       const [cut, opposite] = split;
-      if (!section || !canSplit(section, cut)
-          || (section.paired && (opposite === undefined || !canSplit(section.paired, opposite)))
+      const inside = section && (draft.corridor ? sectionRanges(section).some(part => part.from <= cut && cut <= part.to)
+        : canSplit(section, cut) && (!section.paired || (opposite !== undefined && canSplit(section.paired, opposite))));
+      if (!inside
           || !setSplits([...splits, split])) {
         callbacks.message('Tap inside a section, away from an existing boundary.');
       } else {
@@ -471,10 +552,7 @@ export function initRoadExploration(
       }
     } else {
       const section = roadSectionAt(sections, draft.path, event.lngLat.wrap().toArray(), fraction);
-      if (section && (section === range && sectionSelected || canSwitchSection())) {
-        limits = section.paired && fraction >= section.paired.from ? section.paired : section;
-        if (!sectionSelected || section !== range) loadSection(section);
-      }
+      if (section) selectSplitSection(section, fraction);
     }
     return true;
   }
@@ -493,6 +571,7 @@ export function initRoadExploration(
       ...change,
     };
     const editingNotes = editor === 'notes';
+    const keepRating = scope === 'split' && editor === 'rating';
     let completed = false;
     void callbacks.run(async () => {
       try {
@@ -508,7 +587,7 @@ export function initRoadExploration(
         callbacks.message('Ratings on the old road line were removed.');
         update();
       } else {
-        loadSection(range);
+        loadSection(range, keepRating);
         if (change.value && !editingNotes) await history.refresh();
         callbacks.message(editingNotes ? 'Notes saved.'
           : change.value ? (scope === 'split' ? 'Section rating saved.' : 'Rating saved.')
@@ -516,7 +595,8 @@ export function initRoadExploration(
         completed = true;
       }
     }).then(() => {
-      if (completed) (editingNotes ? noteEdit : ratingEdit).focus({ preventScroll: true });
+      if (completed) (keepRating ? (save.disabled ? ratingCancel : save) : editingNotes ? noteEdit : ratingEdit)
+        .focus({ preventScroll: true });
     });
   }
 
@@ -541,6 +621,8 @@ export function initRoadExploration(
     (splitting ? splitButton : stretchButton).focus({ preventScroll: true });
   });
   splitButton.addEventListener('click', beginSplitting);
+  previousSection.addEventListener('click', () => navigateSplit(-1));
+  nextSection.addEventListener('click', () => navigateSplit(1));
   doneSplitting.addEventListener('click', showSplitSections);
   undoSplit.addEventListener('click', () => {
     if (!draft) return;
@@ -607,8 +689,7 @@ export function initRoadExploration(
     previewRoadSelection(road: Road, point: Coordinates) {
       const { path, section } = selectionAt(road, point);
       if (!section) return [];
-      const primary = path.section(section.from, section.to);
-      return section.paired ? [...primary, ...path.section(section.paired.from, section.paired.to)] : primary;
+      return sectionRanges(section).flatMap(interval => path.section(interval.from, interval.to));
     },
     close() { draft = undefined; picking = undefined; first = undefined; history.close(); syncHandles(false); },
     get editing() { return !!draft; },
@@ -618,11 +699,13 @@ export function initRoadExploration(
       const color = level ? ratingLevels[level].color : undefined;
       const splitting = picking === 'splits' || (scope === 'split' && !picking);
       const hasSelection = !picking && (scope !== 'split' || sectionSelected);
-      const lines = !draft ? [] : splitting ? roadLines(draft.road)
-        : picking === 'endpoints' ? draft.path.section(limits.from, limits.to) : [];
+      const lines = !draft ? [] : picking === 'endpoints' ? draft.path.section(limits.from, limits.to)
+        : splitting || scope === 'stretch' ? roadLines(draft.road) : [];
       return { from: hasSelection ? range.from : first, to: hasSelection ? range.to : undefined, color, path: draft?.path,
         paired: hasSelection ? range.paired : undefined,
-        lines, splitPoints: splitting ? splits.flat().filter(fraction => fraction !== undefined) : undefined };
+        routeRanges: hasSelection ? range.routeRanges : undefined,
+        lines, targeting: Boolean(picking) || (splitting && !sectionSelected),
+        splitPoints: splitting ? splits.flat().filter(fraction => fraction !== undefined) : undefined };
     },
   };
 }

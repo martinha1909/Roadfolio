@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRoadIdentities } from '../server/road-identities.mjs';
 import { numberedRoadQuery } from '../src/road-search.ts';
-import { isValidRoadRange } from '../src/road-selection.ts';
+import { isValidRoadRange, isValidRoadSelection, roadSectionAt } from '../src/road-selection.ts';
+import { roadCorridor } from '../src/road-corridor.ts';
 import { positionRoadLines } from '../src/geography.ts';
 import { roadLines } from '../src/road.ts';
 
@@ -50,6 +51,44 @@ test('a signed route preserves a real data gap', async () => {
   const { road } = await fixtureRoute(true);
   assert.equal(road.pieces.length, 6);
   assert.equal(isValidRoadRange({ from: 0, to: 1 }, positionRoadLines(roadLines(road))), false);
+});
+
+test('signed stretch selections follow junctions through mixed single and divided roadway', async () => {
+  const points = {
+    1: [-75.84, 45.41], 2: [-75.82, 45.41], 3: [-75.818, 45.41], 4: [-75.80, 45.41],
+    5: [-75.809, 45.4102], 6: [-75.819, 45.4103], 7: [-75.819, 45.4097], 8: [-75.809, 45.4098],
+    9: [-75.79, 45.41], 10: [-75.78, 45.41], 11: [-75.775, 45.41],
+  };
+  const way = (id, nodes, oneway) => ({
+    id, nodes, type: 'way', tags: { highway: 'primary', oneway },
+    geometry: nodes.map(node => ({ lon: points[node][0], lat: points[node][1] })),
+  });
+  const ways = [
+    way(20, [3, 5, 4], 'yes'), way(21, [1, 2]), way(22, [4, 8, 3], 'yes'),
+    way(23, [2, 6, 3, 7, 2], 'yes'), way(24, [4, 9]), way(25, [10, 11]),
+  ];
+  const relation = {
+    type: 'relation', id: 1, tags: { route: 'road', network: 'CA:QC:R', ref: '148' },
+    members: ways.map(({ id }) => ({ type: 'way', ref: id, role: '' })),
+  };
+  const lookup = createRoadIdentities(async query => query.startsWith('rel(') ? [relation, ...ways] : [],
+    () => true, ({ id, nodes }) => ({ wayId: id, line: nodes.map(node => points[node]), providerDetails: {} }));
+  const road = await lookup.byIdentity('mapped-route-1', points[1]);
+  const path = positionRoadLines(roadLines(road));
+  const corridor = roadCorridor(road, path);
+  const start = path.project([-75.83, 45.41]).fraction;
+  const a = path.project([-75.807, 45.41015556]).fraction;
+  const b = path.project([-75.807, 45.40984444]).fraction;
+  const cut = corridor.splitAt(a);
+  assert.equal(cut.length, 2);
+  const parts = corridor.sections([corridor.splitAt(start), cut]);
+  const middle = corridor.between(start, a);
+  assert.equal(middle.cuts.size, 2);
+  assert.equal(roadSectionAt(parts, path, points[5]).cuts.size, 2);
+  assert.equal(roadSectionAt(parts, path, points[8]).cuts.size, 2);
+  assert.ok(isValidRoadSelection({ routeRanges: middle.routeRanges }, path));
+  assert.ok(corridor.between(start, b));
+  assert.equal(corridor.between(start, path.project([-75.778, 45.41]).fraction), undefined);
 });
 
 async function fixtureRoute(disconnected = false) {
