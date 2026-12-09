@@ -76,6 +76,8 @@ export async function styleRoadShields(map: Map): Promise<void> {
     map.setFilter(id, ['all', ['has', 'ref'], ['>', refLength, 0], ['<=', refLength, 6], system, visibleRoadClass,
       ['match', ['geometry-type'], ['LineString', 'MultiLineString'], true, false]]);
     map.setLayoutProperty(id, 'icon-image', shieldImage);
+    map.setLayoutProperty(id, 'icon-size', ['interpolate', ['linear'], ['zoom'], 7, 1.1, 11, 1.08, 14, 1]);
+    map.setLayoutProperty(id, 'symbol-spacing', ['interpolate', ['linear'], ['zoom'], 7, 240, 13, 200]);
     map.setLayoutProperty(id, 'text-field', ref);
     map.setLayoutProperty(id, 'text-font', ['Noto Sans Bold']);
     map.setLayoutProperty(id, 'text-size', ['step', refLength, ['match', shield, 'neutral', 9, 10], 4, 8, 5, 7.5]);
