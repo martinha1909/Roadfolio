@@ -501,10 +501,9 @@ export function initRoadExploration(
   function setSplits(next: RoadSplit[]) {
     const { road, path, divided, corridor } = draft!;
     const boundaries = [...ratingRangesOnRoad(road, pieces), ...history.records.flatMap(drive => drive.ranges)];
-    const nextSections = corridor ? corridor.sections(next)
+    const nextSections = corridor ? (next.length > splits.length ? corridor.sectionsAfterCut(next) : corridor.sections(next))
       : divided ? divided.sections(next, boundaries) : roadSplitSections(path, next.map(([fraction]) => fraction), boundaries);
     if (!nextSections) return false;
-    if (corridor && next.length > splits.length && nextSections.length <= sections.length) return false;
     splits = next;
     sections = nextSections;
     return true;

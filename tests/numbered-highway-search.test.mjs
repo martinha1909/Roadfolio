@@ -81,7 +81,7 @@ test('signed stretch selections follow junctions through mixed single and divide
   const b = path.project([-75.807, 45.40984444]).fraction;
   const cut = corridor.splitAt(a);
   assert.equal(cut.length, 2);
-  const parts = corridor.sections([corridor.splitAt(start), cut]);
+  const parts = corridor.sectionsAfterCut([corridor.splitAt(start), cut]);
   const middle = corridor.between(start, a);
   assert.equal(middle.cuts.size, 2);
   assert.equal(roadSectionAt(parts, path, points[5]).cuts.size, 2);
@@ -89,6 +89,26 @@ test('signed stretch selections follow junctions through mixed single and divide
   assert.ok(isValidRoadSelection({ routeRanges: middle.routeRanges }, path));
   assert.ok(corridor.between(start, b));
   assert.equal(corridor.between(start, path.project([-75.778, 45.41]).fraction), undefined);
+});
+
+test('splitting parallel carriageways succeeds when the total section count stays the same', () => {
+  const east = [[-71.29, 46.724], [-71.27, 46.724]];
+  const west = [[-71.29, 46.7244], [-71.27, 46.7244]];
+  const road = {
+    kind: 'mapped', pieces: [{ wayId: 20, line: east }, { wayId: 21, line: west }],
+    route: { oneWays: { 20: 1, 21: -1 }, junctions: {} },
+  };
+  const path = positionRoadLines(roadLines(road));
+  const corridor = roadCorridor(road, path);
+  const cut = corridor.splitAt(path.project([-71.28, 46.724]).fraction);
+  assert.equal(cut.length, 2);
+  const result = corridor.sectionsAfterCut([cut]);
+  assert.equal(result.length, corridor.sections([]).length);
+  assert.equal(result.length, 2);
+  assert.ok(result.every(section => section.routeRanges.length === 2
+    && isValidRoadSelection({ routeRanges: section.routeRanges }, path)));
+  assert.equal(corridor.sectionsAfterCut([cut, cut]), undefined);
+  assert.equal(corridor.sectionsAfterCut([[0]]), undefined);
 });
 
 async function fixtureRoute(disconnected = false) {

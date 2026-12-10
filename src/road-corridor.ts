@@ -4,7 +4,7 @@ import { roadRangeEpsilon, type RoadRange, type RoadSection } from './road-selec
 import type { RoadSplit } from './divided-road.ts';
 
 type Edge = { a: Coordinates; b: Coordinates; startNode: string; endNode: string; from: number; to: number; piece: number };
-type CorridorSection = RoadSection & { cuts: Set<number> };
+type CorridorSection = RoadSection & { routeRanges: RoadRange[]; cuts: Set<number> };
 const near = (a: number, b: number) => Math.abs(a - b) <= roadRangeEpsilon;
 const vector = (a: Coordinates, b: Coordinates): Coordinates => [b[0] - a[0], b[1] - a[1]];
 const dot = (a: Coordinates, b: Coordinates) => a[0] * b[0] + a[1] * b[1];
@@ -136,5 +136,18 @@ export function roadCorridor(road: Road, path: ReturnType<typeof positionRoadLin
     return enclosed.length === 1 ? enclosed[0] : undefined;
   }
 
-  return { splitAt, sections, between };
+  function sectionsAfterCut(splits: readonly RoadSplit[]) {
+    const cut = splits.length - 1;
+    const last = splits[cut];
+    if (!last) return;
+    const [fraction] = last;
+    const result = sections(splits);
+    const touching = result.filter(section => section.cuts.has(cut));
+    // A paired cut can also join previously separate carriageways elsewhere in the route.
+    const before = touching.find(section => section.routeRanges.some(range => near(range.to, fraction)));
+    const after = touching.find(section => section.routeRanges.some(range => near(range.from, fraction)));
+    if (before && after && before !== after) return result;
+  }
+
+  return { splitAt, sections, sectionsAfterCut, between };
 }
