@@ -18,6 +18,7 @@
       <symbol id="icon-terrain" viewBox="0 0 24 24"><path d="M2.5 19 9 6l4 7 2.5-4 6 10zM6.5 11h5.3"/></symbol>
       <symbol id="icon-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
       <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="icon-sliders" viewBox="0 0 24 24"><path d="M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9"/><circle cx="11" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></symbol>
     </svg>
     <main>
       <div id="map" role="region" aria-label="Interactive road map"></div>
@@ -73,27 +74,37 @@
         </form>
       </header>
       <div id="map-controls" class="map-controls" hidden>
-        <div class="map-mode" role="group" aria-label="Map mode">
-          <button id="conventional-mode" class="tool-button" type="button" aria-pressed="true">Conventional</button>
-          <button id="exploration-mode" class="tool-button" type="button" aria-pressed="false">Personal exploration</button>
+        <div class="map-controls-row">
+          <button id="map-toolbar-toggle" class="map-toolbar-toggle" type="button" aria-expanded="false"
+            aria-controls="map-mode-switch map-toolbar-tray" aria-label="Show map tools" title="Show map tools">
+            <svg class="icon" aria-hidden="true"><use href="#icon-sliders"/></svg>
+          </button>
+          <div id="map-mode-switch" class="map-mode" role="group" aria-label="Map mode" hidden>
+            <button id="conventional-mode" class="tool-button" type="button" aria-pressed="true">Conventional</button>
+            <button id="exploration-mode" class="tool-button" type="button" aria-pressed="false">Personal exploration</button>
+          </div>
         </div>
         <p id="ratings-status" class="ratings-status" role="status" hidden></p>
         <p id="personal-places-status" class="ratings-status" role="status" hidden></p>
-        <div class="map-toolbar" role="group" aria-label="Map tools">
-          <button id="terrain-toggle" class="tool-button" type="button" aria-pressed="false" hidden>
-            <svg class="icon" aria-hidden="true"><use href="#icon-terrain"/></svg>Terrain
-          </button>
-          <button id="layers-toggle" class="tool-button" type="button" aria-expanded="false" aria-controls="layers-panel">
-            <svg class="icon" aria-hidden="true"><use href="#icon-layers"/></svg>Layers
-            <span id="active-filters" aria-hidden="true" hidden></span>
-          </button>
-          <button id="add-road" class="tool-button" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>Add road
-          </button>
-          <button id="add-personal-place" class="tool-button" type="button" hidden>
-            <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>Add place
-          </button>
-          <button id="select-multiple-roads" class="tool-button" type="button" hidden>Select multiple</button>
+        <div id="map-toolbar-tray" class="map-toolbar-tray" inert>
+          <div class="map-toolbar-tray-body">
+            <div class="map-toolbar" role="group" aria-label="Map tools">
+              <button id="terrain-toggle" class="tool-button" type="button" aria-pressed="false" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#icon-terrain"/></svg>Terrain
+              </button>
+              <button id="layers-toggle" class="tool-button" type="button" aria-expanded="false" aria-controls="layers-panel">
+                <svg class="icon" aria-hidden="true"><use href="#icon-layers"/></svg>Layers
+                <span id="active-filters" aria-hidden="true" hidden></span>
+              </button>
+              <button id="add-road" class="tool-button" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>Add road
+              </button>
+              <button id="add-personal-place" class="tool-button" type="button" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>Add place
+              </button>
+              <button id="select-multiple-roads" class="tool-button" type="button" hidden>Select multiple</button>
+            </div>
+          </div>
         </div>
         <section id="layers-panel" class="layers-panel" aria-labelledby="layers-title" hidden>
           <div class="panel-header">

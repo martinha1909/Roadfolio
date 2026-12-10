@@ -6,6 +6,8 @@ import { placeIcon } from './personal-place-symbols';
 import { ratingLevels, type RatingLevel } from './road-rating';
 import { explorationRoad } from './road-style';
 
+const toolbarStorageKey = 'roadfolio.map-toolbar';
+
 function addLayerChoice(container: HTMLElement, value: string, text: string, sample: HTMLElement): void {
   const label = document.createElement('label');
   const input = document.createElement('input');
@@ -22,6 +24,9 @@ export function initMapControls(
   roads: ReturnType<typeof initRoadEditor>,
   places: ReturnType<typeof initPersonalPlaceEditor>,
 ): void {
+  const toolbarToggle = controls.querySelector<HTMLButtonElement>('#map-toolbar-toggle')!;
+  const modeSwitch = controls.querySelector<HTMLElement>('#map-mode-switch')!;
+  const tray = controls.querySelector<HTMLElement>('#map-toolbar-tray')!;
   const toggle = controls.querySelector<HTMLButtonElement>('#layers-toggle')!;
   const panel = controls.querySelector<HTMLElement>('#layers-panel')!;
   const close = controls.querySelector<HTMLButtonElement>('#layers-close')!;
@@ -32,6 +37,14 @@ export function initMapControls(
   const explorationFilters = controls.querySelector<HTMLElement>('#exploration-filters')!;
   const ratings = controls.querySelector<HTMLElement>('#rating-legend')!;
   const categories = controls.querySelector<HTMLElement>('#personal-place-filters')!;
+  const narrowLayout = matchMedia('(max-width: 48rem)');
+  let toolbarPreference: boolean | undefined;
+  try {
+    const saved = localStorage.getItem(toolbarStorageKey);
+    if (saved === 'expanded' || saved === 'collapsed') toolbarPreference = saved === 'expanded';
+  } catch {
+    // Use the layout default when browser storage is unavailable.
+  }
 
   for (const [level, { label, color }] of Object.entries(ratingLevels)) {
     const swatch = document.createElement('span');
@@ -70,6 +83,32 @@ export function initMapControls(
     else if (restoreFocus) toggle.focus({ preventScroll: true });
   }
 
+  function setToolbarOpen(open: boolean): void {
+    if (!open) {
+      const focused = document.activeElement;
+      if (tray.contains(focused) || modeSwitch.contains(focused) || panel.contains(focused)) {
+        toolbarToggle.focus({ preventScroll: true });
+      }
+      if (!panel.hidden) setLayersOpen(false);
+    }
+    tray.inert = !open;
+    modeSwitch.hidden = !open;
+    const label = open ? 'Hide map tools' : 'Show map tools';
+    toolbarToggle.setAttribute('aria-expanded', String(open));
+    toolbarToggle.setAttribute('aria-label', label);
+    toolbarToggle.title = label;
+  }
+
+  function saveToolbarPreference(open: boolean): void {
+    toolbarPreference = open;
+    setToolbarOpen(open);
+    try {
+      localStorage.setItem(toolbarStorageKey, open ? 'expanded' : 'collapsed');
+    } catch {
+      // Keep the current setting for this page.
+    }
+  }
+
   function updateFilterBadge(): void {
     const count = panel.querySelectorAll(
       '#road-filters input:not(:checked), #exploration-filters:not([hidden]) input:not(:checked)',
@@ -80,16 +119,28 @@ export function initMapControls(
   }
 
   toggle.addEventListener('click', () => setLayersOpen(panel.hidden === true, true));
+  toolbarToggle.addEventListener('click', () => saveToolbarPreference(tray.inert));
+  narrowLayout.addEventListener('change', ({ matches }) => {
+    if (toolbarPreference === undefined) setToolbarOpen(!matches);
+  });
   close.addEventListener('click', () => setLayersOpen(false, true));
   document.addEventListener('pointerdown', event => {
     if (panel.hidden || controls.hidden) return;
     const path = event.composedPath();
-    if (!path.includes(panel) && !path.includes(toggle) && !path.includes(terrain)) setLayersOpen(false);
+    if (!path.includes(panel) && !path.includes(toggle) && !path.includes(terrain) && !path.includes(toolbarToggle)) {
+      setLayersOpen(false);
+    }
   });
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.defaultPrevented || panel.hidden || controls.hidden) return;
-    event.preventDefault();
-    setLayersOpen(false, true);
+    if (event.key !== 'Escape' || event.defaultPrevented || controls.hidden) return;
+    if (!panel.hidden) {
+      event.preventDefault();
+      setLayersOpen(false, true);
+    } else if (!tray.inert && (tray.contains(document.activeElement)
+        || modeSwitch.contains(document.activeElement) || document.activeElement === toolbarToggle)) {
+      event.preventDefault();
+      saveToolbarPreference(false);
+    }
   });
   conventional.addEventListener('click', () => setExploration(false));
   exploration.addEventListener('click', () => setExploration(true));
@@ -101,5 +152,6 @@ export function initMapControls(
   ));
   panel.addEventListener('change', updateFilterBadge);
   updateFilterBadge();
+  setToolbarOpen(toolbarPreference ?? !narrowLayout.matches);
   controls.hidden = false;
 }

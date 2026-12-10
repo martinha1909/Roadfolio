@@ -145,7 +145,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
   const results = form.querySelector<HTMLUListElement>('#place-results')!;
   const recentHeading = form.querySelector<HTMLElement>('#place-recent-heading')!;
   const message = form.querySelector<HTMLElement>('#place-search-message')!;
-  const toolbar = document.querySelector<HTMLElement>('.map-toolbar')!;
+  const mapControls = document.getElementById('map-controls')!;
   const layersPanel = document.getElementById('layers-panel')!;
   const roadEditor = document.getElementById('road-editor')!;
   const history = createSearchHistory();
@@ -217,7 +217,7 @@ export function initPlaceSearch(form: HTMLFormElement, map: Map): void {
     const bottomEditor = editor.width > viewport.width * 0.6;
     const upperEdge = Math.max(form.getBoundingClientRect().bottom,
       zoomControls && zoomControls.width > zoomControls.height ? zoomControls.bottom : viewport.top);
-    const bottomEdge = Math.min(toolbar.getBoundingClientRect().top || viewport.bottom,
+    const bottomEdge = Math.min(mapControls.getBoundingClientRect().top || viewport.bottom,
       layersPanel.getBoundingClientRect().top || viewport.bottom,
       bottomEditor ? editor.top : viewport.bottom);
     const top = Math.min(viewport.height * 0.34, Math.max(24, upperEdge - viewport.top + 14));

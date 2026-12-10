@@ -95,6 +95,7 @@ input[type="checkbox"] {
 #place-results-panel,
 #place-search-message:not(:empty),
 .map-toolbar,
+.map-toolbar-toggle,
 .layers-panel,
 .road-editor,
 .maplibregl-ctrl-group:not(:empty),
@@ -109,6 +110,7 @@ input[type="checkbox"] {
 .wordmark,
 .search-bar,
 .map-toolbar,
+.map-toolbar-toggle,
 .maplibregl-ctrl-group:not(:empty) {
   box-shadow: var(--float-shadow);
 }
@@ -117,6 +119,7 @@ input[type="checkbox"] {
   .wordmark,
   .search-bar,
   .map-toolbar,
+  .map-toolbar-toggle,
   .maplibregl-ctrl-group:not(:empty) {
     border-color: var(--frosted-border);
     background: var(--frosted-surface);
@@ -138,6 +141,7 @@ input[type="checkbox"] {
   .wordmark .icon,
   .tool-button,
   .icon-button,
+  .map-toolbar-toggle,
   .road-editor button,
   .maplibregl-ctrl-group button {
     transition: background-color 140ms ease-out, border-color 140ms ease-out,
@@ -146,6 +150,7 @@ input[type="checkbox"] {
 
   .kilometre-filter,
   #place-results-panel,
+  .map-mode,
   .layers-panel,
   .road-editor {
     animation: panel-enter 150ms ease-out;
@@ -462,11 +467,77 @@ input[type="checkbox"] {
 }
 
 .map-controls {
+  --toolbar-toggle-size: 40px;
   position: absolute;
   z-index: 2;
   bottom: var(--edge-bottom);
   left: var(--edge-left);
+  right: var(--edge-right);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   pointer-events: none;
+}
+
+.map-controls-row {
+  order: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.map-toolbar-toggle {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--toolbar-toggle-size);
+  height: var(--toolbar-toggle-size);
+  padding: 0;
+  color: var(--muted);
+  pointer-events: auto;
+}
+
+.map-toolbar-toggle[aria-expanded="true"] {
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+
+@media (hover: hover) {
+  .map-toolbar-toggle:hover {
+    background: var(--surface-muted);
+    color: var(--accent-strong);
+  }
+}
+
+.map-toolbar-tray {
+  display: grid;
+  grid-template-rows: 1fr;
+  max-width: 100%;
+}
+
+.map-toolbar-tray[inert] {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.map-toolbar-tray-body {
+  display: flex;
+  align-items: flex-end;
+  min-height: 0;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .map-toolbar-tray {
+    transition: grid-template-rows 180ms ease, opacity 180ms ease, transform 180ms ease, visibility 0s;
+  }
+
+  .map-toolbar-tray[inert] {
+    transition-delay: 0s, 0s, 0s, 180ms;
+  }
 }
 
 .map-toolbar {
@@ -477,15 +548,19 @@ input[type="checkbox"] {
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.15rem;
+  margin-bottom: 0.4rem;
   padding: 0.25rem;
   pointer-events: auto;
+}
+
+.map-toolbar-tray[inert] .map-toolbar {
+  pointer-events: none;
 }
 
 .map-mode {
   display: flex;
   width: max-content;
   gap: 0.15rem;
-  margin-bottom: 0.4rem;
   padding: 0.2rem;
   border: 1px solid var(--frosted-border);
   border-radius: var(--radius-panel);
@@ -612,6 +687,7 @@ input[type="checkbox"] {
   left: 0;
   box-sizing: border-box;
   width: 24rem;
+  max-width: 100%;
   max-height: min(25rem, 55dvh);
   overflow: auto;
   overscroll-behavior: contain;
@@ -1575,23 +1651,15 @@ input[type="checkbox"] {
   }
 
   .map-controls {
-    right: var(--edge-right);
-  }
-
-  .map-toolbar {
-    margin-inline: auto;
-  }
-
-  .map-mode,
-  .ratings-status {
-    margin-inline: auto;
+    --toolbar-toggle-size: 48px;
   }
 
   .layers-panel {
     width: 100%;
     /* Reserve the zoom strip, toolbar and their gaps around the sheet. */
     max-height: min(55dvh, 23rem,
-      max(9rem, calc(100dvh - var(--zoom-strip-top) - var(--edge-bottom) - 2 * var(--tap-target) - 1.5rem)));
+      max(9rem, calc(100dvh - var(--zoom-strip-top) - var(--edge-bottom)
+        - 3 * var(--tap-target) - var(--toolbar-toggle-size) - 1.5rem)));
   }
 
   .road-editor {
@@ -1677,6 +1745,11 @@ input[type="checkbox"] {
   .map-toolbar .tool-button {
     gap: 0.28rem;
     padding-inline: 0.35rem;
+  }
+
+  .map-mode .tool-button {
+    padding-inline: 0.25rem;
+    font-size: 0.8125rem;
   }
 }
 
