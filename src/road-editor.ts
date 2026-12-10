@@ -1,7 +1,8 @@
-import type { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
+import { MapMouseEvent, type Map as MapLibreMap } from 'maplibre-gl';
 import { atlasClient, newAtlasId } from './atlas-client';
 import type { initAtlasRoadLayers } from './atlas-roads';
 import { geographicDistance, isContinuousRoadLine, positionLine, positionRoadLines, type Coordinates } from './geography';
+import { initRoadBatchEditor } from './road-batch-editor';
 import { initRoadDrawing, snapRoadEndpoint, type DrawingMode } from './road-drawing';
 import type { initRoadFilters } from './road-filters';
 import { initRoadExploration } from './road-exploration';
@@ -11,7 +12,7 @@ import {
   type Road, type RoadStretch,
 } from './road';
 
-type Mode = DrawingMode | 'pick' | 'rating';
+type Mode = DrawingMode | 'pick' | 'rating' | 'batch';
 const maxRatedRoadHits = 8;
 
 function roadChoiceLabel(road: Road, point: Coordinates): string {
@@ -54,6 +55,7 @@ export function initRoadEditor(
   const ratingsStatus = get('ratings-status');
   const explorationPanel = get('road-exploration');
   const addRoad = get<HTMLButtonElement>('add-road');
+  const selectMultiple = get<HTMLButtonElement>('select-multiple-roads');
   const close = get<HTMLButtonElement>('road-close');
   const done = get<HTMLButtonElement>('road-finish-shape');
   const form = get<HTMLFormElement>('road-details');
@@ -78,6 +80,7 @@ export function initRoadEditor(
   let busy = false;
   let loaded = false;
   let exploring = false;
+  let batching = false;
   let loadingRatings = false;
   let ratingsRequest = 0;
   let selectedPoint: number | undefined;
@@ -92,10 +95,24 @@ export function initRoadEditor(
     get('road-remove-point').hidden = false;
   }, message);
   const exploration = initRoadExploration(panel, map, { display: atlas.displayRatings, redraw, message, run });
+  const batch = initRoadBatchEditor(panel, {
+    run, redraw, message,
+    ratingsVersion: () => exploration.ratingsVersion,
+    ratingState: exploration.ratingState,
+    refreshRatings: exploration.load,
+    saved: (ratings, text) => {
+      exploration.setSnapshot(ratings);
+      finish();
+      ratingsStatus.textContent = text;
+      ratingsStatus.hidden = false;
+    },
+  });
 
   async function setExploration(active: boolean) {
     if (active === exploring) return;
     exploring = active;
+    selectMultiple.hidden = !active;
+    selectMultiple.disabled = true;
     ratingsStatus.hidden = true;
     filters.setExploration(active);
     const request = ++ratingsRequest;
@@ -109,7 +126,10 @@ export function initRoadEditor(
     } catch (error) {
       if (request === ratingsRequest) ratingsStatus.textContent = error instanceof Error ? error.message : 'Ratings are unavailable.';
     } finally {
-      if (request === ratingsRequest) loadingRatings = false;
+      if (request === ratingsRequest) {
+        loadingRatings = false;
+        selectMultiple.disabled = exploration.ratingsVersion === undefined;
+      }
     }
   }
 
@@ -162,10 +182,17 @@ export function initRoadEditor(
       drawing.show(lines, exploration.selecting ? 'stretch' : 'view', undefined, from, to, rating);
       return;
     }
+    if (batching) {
+      const candidate = previewCandidate ?? selectedCandidate;
+      const candidateLines = candidate && candidates && exploration.previewRoadSelection(candidate, candidates.point);
+      drawing.show(batch.lines, 'view', undefined, undefined, undefined, { targeting: true, candidateLines: candidateLines || undefined });
+      return;
+    }
     const stretch = draft?.stretches[stretchIndex];
     const showStretch = mode === 'view' && stretch && !needsReview(stretch);
     const road = (mode === 'pick' ? previewCandidate ?? selectedCandidate : undefined) ?? draft;
-    const drawingMode = mode === 'pick' ? (previewCandidate ? 'preview' : 'view') : mode === 'rating' ? 'view' : mode;
+    const drawingMode = mode === 'pick' ? (previewCandidate ? 'preview' : 'view')
+      : mode === 'rating' || mode === 'batch' ? 'view' : mode;
     const lines = !road ? [] : exploring && mode === 'pick' && candidates
       ? exploration.previewRoadSelection(road, candidates.point) : roadLines(road);
     drawing.show(lines, drawingMode, selectedPoint,
@@ -178,18 +205,21 @@ export function initRoadEditor(
     const detailsVisible = mode === 'view' && !!draft;
     const wasHidden = panel.hidden;
     const focused = document.activeElement;
-    panel.hidden = !draft && mode !== 'pick';
+    panel.hidden = !draft && mode !== 'pick' && !batching;
     mapControls.hidden = !panel.hidden;
     panel.dataset.mode = shape ? 'drawing' : mode;
     if (!panel.hidden) {
       get('road-editor-title').textContent = mode === 'pick' ? 'Choose a road'
+        : mode === 'batch' ? 'Selected stretches'
         : mode === 'rating' ? wholeRoadDetails(draft!).name || 'Unnamed road'
         : draft?.kind === 'mapped' ? 'Edit road' : draft?.version ? 'Edit added road' : 'Add road';
     }
     get('road-shape-tools').hidden = !shape;
     done.hidden = !shape;
     form.hidden = !detailsVisible;
-    explorationPanel.hidden = get('road-exploration-label').hidden = mode !== 'rating';
+    explorationPanel.hidden = get('road-exploration-label').hidden = mode !== 'rating' && mode !== 'batch';
+    explorationPanel.dataset.selection = mode === 'batch' ? 'multiple' : 'single';
+    get('road-batch').hidden = mode !== 'batch';
     get('road-retry').hidden = loaded;
     get('road-cancel-stretch').hidden = mode !== 'stretch';
     get('road-edit-shape').hidden = draft?.kind !== 'added';
@@ -202,13 +232,14 @@ export function initRoadEditor(
     for (const value of ['points', 'freehand', 'pan'] as const) {
       get(`road-${value}`).setAttribute('aria-pressed', String(mode === value));
     }
-    editChoice.textContent = exploring ? 'Explore selected road' : 'Edit selected road';
+    editChoice.textContent = batching ? 'Toggle this stretch' : exploring ? 'Explore selected road' : 'Edit selected road';
     const instructions = mode === 'pick' && candidates && candidates.roads.length > 1 ? 'Preview the roads and choose one.'
       : mode === 'points' ? 'Tap to add points. Drag a blue point to move it.'
       : mode === 'freehand' ? 'Drag along the road. Choose Pan map to move the map between strokes.'
       : mode === 'pan' ? 'Move the map, then choose Points or Freehand to continue drawing.'
       : mode === 'stretch' ? start === undefined ? 'Tap two points on the blue line to give that segment its own details.'
         : 'Tap the end of the segment on the blue line.'
+      : mode === 'batch' ? 'Select a road or stretch on the map. Select it again to remove it.'
       : '';
     get('road-instructions').textContent = instructions;
     showChoices();
@@ -216,7 +247,7 @@ export function initRoadEditor(
     redraw();
 
     if (wasHidden && !panel.hidden) {
-      returnFocus = focused === addRoad ? addRoad : map.getCanvas();
+      returnFocus = focused === addRoad ? addRoad : focused === selectMultiple ? selectMultiple : map.getCanvas();
       panel.focus({ preventScroll: true });
     } else if (!wasHidden && panel.hidden) {
       returnFocus?.focus({ preventScroll: true });
@@ -275,19 +306,42 @@ export function initRoadEditor(
   }
 
   function confirmDiscardChanges(): boolean {
+    if (batching) return !batch.dirty || window.confirm('Discard unsaved exploration changes?');
     if (exploration.editing) return !exploration.dirty || window.confirm('Discard unsaved exploration changes?');
     return !draft || JSON.stringify(draft) === startingState || window.confirm('Discard unsaved road changes?');
   }
 
   function dismissPicker() {
     candidates = undefined;
-    changeMode(exploration.editing ? 'rating' : 'view');
+    changeMode(batching ? 'batch' : exploration.editing ? 'rating' : 'view');
   }
 
   function finish() {
+    batching = false;
     exploration.close();
     draft = undefined;
     dismissPicker();
+    batch.reset();
+  }
+
+  function beginBatch() {
+    if (exploration.ratingsVersion === undefined || !confirmDiscardChanges()) return false;
+    const seed = exploration.activeTarget();
+    exploration.close();
+    draft = undefined;
+    candidates = undefined;
+    batching = true;
+    ratingsStatus.hidden = true;
+    batch.reset();
+    changeMode('batch');
+    if (seed) {
+      batch.toggle(seed, roadChoiceLabel(seed.road, seed.reference.point));
+      if (!seed.drives) {
+        void atlasClient.drives(seed.reference, AbortSignal.timeout(22_000))
+          .then(drives => batch.updateDrives(seed.reference, drives)).catch(() => undefined);
+      }
+    }
+    return true;
   }
 
   function updateLine(line: Coordinates[], index?: number, recordUndo = true) {
@@ -377,6 +431,9 @@ export function initRoadEditor(
     if (!busy && confirmDiscardChanges()) {
       openRoad({ id: newAtlasId(), kind: 'added', version: 0, line: [], details: {}, stretches: [] });
     }
+  });
+  selectMultiple.addEventListener('click', () => {
+    if (!busy && !loadingRatings) beginBatch();
   });
   close.addEventListener('click', () => {
     if (busy) return;
@@ -490,7 +547,11 @@ export function initRoadEditor(
     if (!choice.contains(event.relatedTarget as Node | null)) clearRoadPreview();
   });
   editChoice.addEventListener('click', () => {
-    if (selectedCandidate && candidates) switchRoad(selectedCandidate, candidates.point);
+    if (!selectedCandidate || !candidates) return;
+    const road = selectedCandidate;
+    const { point } = candidates;
+    if (batching) void run(() => toggleBatchRoad(road, point));
+    else switchRoad(road, point);
   });
 
   function switchRoad(road: Road, point: Coordinates) {
@@ -499,10 +560,22 @@ export function initRoadEditor(
     else message('');
   }
 
-  function selectHits(hits: Road[], point: Coordinates) {
+  async function toggleBatchRoad(road: Road, point: Coordinates) {
+    dismissPicker();
+    message('Checking road stretch…');
+    const target = await exploration.targetAt(road, point);
+    if (target) batch.toggle(target, roadChoiceLabel(road, point));
+    else message('No selectable stretch found at this point.');
+  }
+
+  async function selectHits(hits: Road[], point: Coordinates) {
     hits = [...new Map(hits.map(road => [road.id, road])).values()];
-    if (hits.length === 1) return switchRoad(hits[0], point);
-    if (hits.length === 0 && draft) {
+    if (hits.length === 1) {
+      if (batching) await toggleBatchRoad(hits[0], point);
+      else switchRoad(hits[0], point);
+      return;
+    }
+    if (hits.length === 0 && (draft || batching)) {
       dismissPicker();
       message('No editable road found at this point.');
       return;
@@ -512,29 +585,32 @@ export function initRoadEditor(
     if (!hits.length) message('No editable road found at this point.');
   }
 
-  map.on('click', (event: MapMouseEvent) => {
+  function handleMapClick(event: MapMouseEvent) {
     if (event.defaultPrevented || busy || loadingRatings) return;
     if (mode === 'points') return drawing.addPoint(event);
     if (mode === 'stretch') return selectEndpoint(event);
-    if (mode === 'rating' && exploration.handleMapClick(event)) return;
     if (mode === 'freehand' || mode === 'pan') return;
+    if (exploring && !batching && event.originalEvent.shiftKey && !exploration.selecting) {
+      if (!beginBatch()) return;
+    }
+    if (mode === 'rating' && exploration.handleMapClick(event)) return;
     const { x, y } = event.point;
     const area: [[number, number], [number, number]] = [[x - 8, y - 8], [x + 8, y + 8]];
     const point = event.lngLat.wrap().toArray();
-    if (exploring) {
-      const ratedIds = [...new Set(map.queryRenderedFeatures(area, { layers: [atlas.ratingLineId] })
-        .map(feature => String(feature.properties.roadId)))];
-      if (ratedIds.length) {
-        const zoom = map.getZoom();
-        if (zoom < 10 || (ratedIds.length > maxRatedRoadHits && zoom < map.getMaxZoom())) {
-          map.easeTo({ center: point, zoom: Math.min(map.getMaxZoom(), Math.max(10, zoom + 2)) });
-          return;
-        }
+    const ratedIds = exploring ? [...new Set(map.queryRenderedFeatures(area, { layers: [atlas.ratingLineId] })
+      .map(feature => String(feature.properties.roadId)))] : [];
+    const getRatedHits = () => Promise.all(ratedIds.slice(0, maxRatedRoadHits)
+      .map(id => roads.find(road => road.id === id) ?? atlasClient.get(id, point)));
+    if (ratedIds.length) {
+      const zoom = map.getZoom();
+      if (zoom < 10 || (ratedIds.length > maxRatedRoadHits && zoom < map.getMaxZoom())) {
+        map.easeTo({ center: point, zoom: Math.min(map.getMaxZoom(), Math.max(10, zoom + 2)) });
+        return;
+      }
+      if (!batching) {
         void run(async () => {
           message('Loading rated road…');
-          const hits = await Promise.all(ratedIds.slice(0, maxRatedRoadHits)
-            .map(id => roads.find(road => road.id === id) ?? atlasClient.get(id, point)));
-          selectHits(hits, point);
+          await selectHits(await getRatedHits(), point);
         });
         return;
       }
@@ -547,18 +623,24 @@ export function initRoadEditor(
     const metresPerPixel = geographicDistance(point, map.unproject([x + 1, y]).wrap().toArray());
     const { wayIds, probes } = filters.waysAt(area, point, 12 * metresPerPixel);
     if (!wayIds.size && !probes.length && known.length === saved.length) {
-      if (known.length) selectHits(known, point);
+      if ((known.length || ratedIds.length) && batching) {
+        void run(async () => selectHits([...await getRatedHits(), ...known], point));
+      }
+      else if (known.length) void selectHits(known, point);
       else if (mode === 'pick') dismissPicker();
       return;
     }
-    if (!draft) {
+    if (!draft && !batching) {
       candidates = { roads: known, point };
       changeMode('pick');
     }
     void run(async () => {
       message('Loading mapped road…');
-      const defaultRoads = wayIds.size || probes.length
-        ? await atlasClient.nearby(point, [...wayIds].slice(0, 32), probes.map(hit => hit.point)) : [];
+      const [defaultRoads, ratedRoads] = await Promise.all([
+        wayIds.size || probes.length
+          ? atlasClient.nearby(point, [...wayIds].slice(0, 32), probes.map(hit => hit.point)) : [],
+        getRatedHits(),
+      ]);
       const probeTolerance = Math.max(12, Math.min(60, 5 * metresPerPixel));
       const hits = defaultRoads.filter(road => {
         if (atlasIds.has(road.id)) return false;
@@ -569,8 +651,21 @@ export function initRoadEditor(
       const ids = [...new Set([...saved, ...hits].flatMap(road => road.kind === 'mapped' && !road.pieces
         && !knownWays.has(road.wayId) ? [road.wayId] : []))].slice(0, 32);
       const resolved = ids.length ? await atlasClient.resolve(point, ids) : [];
-      selectHits([...known, ...resolved.map(({ road }) => road)], point);
+      await selectHits([...ratedRoads, ...known, ...resolved.map(({ road }) => road)], point);
     });
+  }
+
+  map.on('click', handleMapClick);
+  let draggedZoomBox = false;
+  map.on('boxzoomstart', () => { draggedZoomBox = true; });
+  map.on('boxzoomend', () => { draggedZoomBox = false; });
+  map.on('boxzoomcancel', ({ originalEvent }) => {
+    // MapLibre consumes a Shift-click when its zoom box never starts moving.
+    const clicked = !draggedZoomBox && originalEvent instanceof MouseEvent && originalEvent.shiftKey;
+    draggedZoomBox = false;
+    if (exploring && clicked && !exploration.selecting && get('personal-place-panel').hidden) {
+      handleMapClick(new MapMouseEvent('click', map, originalEvent));
+    }
   });
 
   void load();

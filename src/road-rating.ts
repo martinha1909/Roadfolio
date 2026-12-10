@@ -31,6 +31,14 @@ export const maxRatingNoteLength = 1000;
 
 export type RatingChange = (RoadSelection & { value: RatingUpdate | null }) | { clearOldGeometry: true };
 export type RatingEdit = RoadReference & { version: number } & RatingChange;
+export const maxBatchRatingStretches = 30;
+export type BatchRatingEdit = {
+  version: number;
+  targets: { road: RoadReference; selection: RoadSelection; driveId?: string }[];
+  value?: RatingUpdate;
+  note?: string;
+  driveMonth?: string | null;
+};
 
 export function ratingRoadPieces(road: Road) {
   return roadSelectionPieces(road).map(({ index, key, wayId, line, from, to, reversed }) => {

@@ -1,4 +1,4 @@
-import { overlaps, roadRangeEpsilon, type RoadRange, type RoadReference, type RoadSelection } from './road-selection.ts';
+import { overlaps, roadRangeEpsilon, selectionRanges, type RoadRange, type RoadReference, type RoadSelection } from './road-selection.ts';
 
 export type DriveRecord = { id: string; version: number; month: string | null; inferred: boolean };
 export type DriveOnRoad = DriveRecord & { ranges: RoadRange[]; unmatched: boolean };
@@ -42,4 +42,12 @@ export function driveCoverage(drive: DriveOnRoad, selected: readonly RoadRange[]
   if (requireAll ? selected.every(covers) : selected.some(covers)) return 'full';
   if (selected.some(target => drive.ranges.some(range => overlaps(range, target)))) return 'partial';
   if (!drive.ranges.length && drive.unmatched) return 'earlier';
+}
+
+export function driveStatistics(records: readonly DriveOnRoad[], selection: RoadSelection) {
+  const ranges = selectionRanges(selection);
+  const full = records.filter(record => driveCoverage(record, ranges, 'routeRanges' in selection) === 'full');
+  const dates = full.flatMap(record => record.month === null ? [] : [record.month]);
+  const month = full.length === 0 ? undefined : dates.length < full.length ? null : dates.sort().at(-1);
+  return { count: full.length, minimum: full.some(record => record.inferred), month };
 }

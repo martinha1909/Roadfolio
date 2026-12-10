@@ -217,4 +217,63 @@ test('shared atlas applies, persists and clears only the selected ranges', async
     ranges: [{ from: 0, to: 0.1 }, { from: 0.95, to: 1 }] });
   assert.equal(restored.body.version, 10);
   assert.deepEqual(restored.body.pieces.map(piece => piece.key), ['way-7']);
+
+  await t.test('batch ratings and dated drives are atomic and retain independent notes and history', async () => {
+    const target = (road, selection, driveId) => ({ road, selection, driveId });
+    const added = { id: roadId, roadVersion: 2, point: moved[0] };
+    const way = { ...olderWays, roadVersion: 1, point: line[0] };
+    const targets = [
+      target(added, { range: { from: 0.2, to: 0.7 } }, 'b'.repeat(32)),
+      target(way, { wholeRoad: true }, 'c'.repeat(32)),
+    ];
+    const edit = { version: 10, targets, value: { level: 'average' }, driveMonth: '2026-10' };
+    const drives = async ({ id, roadVersion, sourceRevision }) => {
+      const query = new URLSearchParams({ road: id, lon: '-75.70', lat: '45.41', version: roadVersion });
+      if (sourceRevision) query.set('source', sourceRevision);
+      const response = await fetch(url.replace('/roads', '/drives') + '?' + query);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const originalDrives = await drives(added);
+    const stale = { ...targets[1], road: { ...way, roadVersion: 2 } };
+    assert.equal((await request('/ratings/batch', { ...edit, targets: [targets[0], stale] })).status, 409);
+    assert.deepEqual(await drives(added), originalDrives);
+    assert.deepEqual((await request('/ratings')).body, restored.body);
+
+    const alias = target({ ...way, id: route.id }, { wholeRoad: true }, 'd'.repeat(32));
+    assert.equal((await request('/ratings/batch', { ...edit, targets: [...targets, alias] })).status, 400);
+    assert.deepEqual(await drives(added), originalDrives);
+
+    const saved = await request('/ratings/batch', edit);
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.version, 11);
+    assert.deepEqual(saved.body.pieces.find(piece => piece.key === 'way-7').ratings.map(rating => rating.note),
+      restored.body.pieces[0].ratings.map(rating => rating.note));
+    const newDrives = (await drives(added)).filter(row => !originalDrives.some(before => before.id === row.id));
+    assert.equal(newDrives.length, 1);
+    const { ranges, ...drive } = newDrives[0];
+    assert.deepEqual(drive, { id: targets[0].driveId, version: 1, month: '2026-10', inferred: false, unmatched: false });
+    assert.equal(ranges.length, 1);
+    assert.ok(Math.abs(ranges[0].from - 0.2) < 1e-10 && Math.abs(ranges[0].to - 0.7) < 1e-10);
+    assert.equal((await request('/ratings/batch', { ...edit, version: 11 })).status, 200);
+    assert.equal((await drives(way)).filter(row => row.id === targets[1].driveId).length, 1);
+    assert.equal((await drives(added)).length, originalDrives.length + 1);
+
+    const partiallyRated = target(added, { wholeRoad: true });
+    assert.equal((await request('/ratings/batch', { version: 11, targets: [partiallyRated], note: 'Trip notes' })).status, 400);
+    const change = await request('/ratings', {
+      ...added, ...targets[0].selection, version: 11, value: { level: 'exceptional' },
+    });
+    assert.equal(change.status, 200);
+    const notes = await request('/ratings/batch', {
+      version: change.body.version,
+      targets: targets.map(({ road, selection }) => target(road, selection)),
+      note: 'Trip notes',
+    });
+    assert.equal(notes.status, 200);
+    assert.deepEqual(notes.body.pieces.map(piece => [piece.key, piece.ratings[0].level, piece.ratings[0].note]), [
+      [roadId, 'exceptional', 'Trip notes'], ['way-7', 'average', 'Trip notes'],
+    ]);
+    assert.equal((await drives(added)).length, originalDrives.length + 1);
+  });
 });

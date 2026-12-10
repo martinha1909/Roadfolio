@@ -93,6 +93,7 @@
           <button id="add-personal-place" class="tool-button" type="button" hidden>
             <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>Add place
           </button>
+          <button id="select-multiple-roads" class="tool-button" type="button" hidden>Select multiple</button>
         </div>
         <section id="layers-panel" class="layers-panel" aria-labelledby="layers-title" hidden>
           <div class="panel-header">
@@ -218,7 +219,7 @@
                     <p id="drive-summary" role="status"></p>
                     <button id="drive-retry" type="button" hidden>Retry loading drives</button>
                     <div class="drive-history-heading">
-                      <button id="drive-history-toggle" type="button" aria-expanded="false" aria-controls="drive-list" disabled>Drive history</button>
+                      <button id="drive-history-toggle" class="history-toggle" type="button" aria-expanded="false" aria-controls="drive-list" disabled>Drive history</button>
                       <button id="drive-add" type="button" disabled>Add drive</button>
                     </div>
                     <div id="drive-new" hidden></div>
@@ -235,17 +236,17 @@
                       </div>
                     </form>
                   </section>
-                  <form id="road-rating">
+                  <form id="road-rating" class="exploration-edit-section">
                     <div class="exploration-section-heading">
                       <h3 id="rating-label">Enjoyment rating</h3>
                       <button id="rating-edit" type="button" aria-label="Edit enjoyment rating" aria-expanded="false" aria-controls="rating-edit-fields">Edit</button>
                     </div>
-                    <p id="rating-current" class="rating-level">
+                    <p id="rating-current" class="rating-level exploration-current-rating">
                       <span class="rating-swatch" aria-hidden="true"></span><span id="rating-current-name">Unrated</span>
                     </p>
                     <p id="rating-status" hidden></p>
                     <div id="rating-edit-fields" hidden>
-                      <div id="rating-options" role="group" aria-labelledby="rating-label"></div>
+                      <div class="rating-options" id="rating-options" role="group" aria-labelledby="rating-label"></div>
                       <div class="rating-remove-actions">
                         <button id="rating-remove" type="button" hidden>Remove rating</button>
                         <button id="rating-remove-old" type="button" hidden>Remove ratings on old geometry</button>
@@ -256,12 +257,12 @@
                       </div>
                     </div>
                   </form>
-                  <form id="road-rating-note">
+                  <form id="road-rating-note" class="exploration-edit-section">
                     <div class="exploration-section-heading">
                       <h3 id="rating-note-label">Personal notes</h3>
                       <button id="rating-note-edit" type="button" aria-label="Edit personal notes" aria-expanded="false" aria-controls="rating-note-fields">Edit</button>
                     </div>
-                    <p id="rating-note-text"></p>
+                    <p id="rating-note-text" class="exploration-note-text"></p>
                     <div id="rating-note-fields" hidden>
                       <textarea id="rating-note" aria-labelledby="rating-note-label" rows="3"></textarea>
                       <div class="road-editor-actions">
@@ -278,6 +279,62 @@
               <button id="rating-undo-split" type="button" hidden>Undo last split</button>
               <button id="rating-done-splitting" type="button" hidden>Done splitting</button>
             </div>
+            <form id="road-batch" hidden>
+              <div class="rating-body">
+                <details id="batch-selection" hidden>
+                  <summary id="batch-count"></summary>
+                  <ul id="batch-stretches"></ul>
+                </details>
+                <div id="batch-fields" hidden>
+                  <section aria-label="Drive history">
+                    <dl class="drive-statistics" aria-live="polite">
+                      <div><dt>Times driven</dt><dd id="batch-drive-count">—</dd></div>
+                      <div><dt>Last driven</dt><dd id="batch-drive-last">—</dd></div>
+                    </dl>
+                    <div class="drive-history-heading">
+                      <button id="batch-history-toggle" class="history-toggle" type="button" aria-expanded="false" aria-controls="batch-history">Drive history</button>
+                      <button id="batch-add-drive" type="button" aria-expanded="false" aria-controls="batch-drive-date">Add drive</button>
+                    </div>
+                    <ul id="batch-history" hidden></ul>
+                    <div id="batch-drive-date" class="drive-date-form" hidden>
+                      <p>Record one drive for each selected stretch.</p>
+                      <div class="drive-month-fields" id="batch-month-fields">
+                        <label>Month <select id="batch-month" required></select></label>
+                        <label>Year <input id="batch-year" type="number" min="1" max="9999" inputmode="numeric" required></label>
+                      </div>
+                      <label class="drive-unknown"><input id="batch-unknown-date" type="checkbox">Date unknown</label>
+                    </div>
+                  </section>
+                  <section class="exploration-edit-section">
+                    <div class="exploration-section-heading">
+                      <h3 id="batch-rating-label">Enjoyment rating</h3>
+                      <button id="batch-rating-edit" type="button" aria-label="Edit enjoyment rating" aria-expanded="false" aria-controls="batch-rating-options">Edit</button>
+                    </div>
+                    <p id="batch-rating-current" class="rating-level exploration-current-rating">
+                      <span class="rating-swatch" aria-hidden="true"></span><span id="batch-rating-name">Unrated</span>
+                    </p>
+                    <div class="rating-options" id="batch-rating-options" role="group" aria-labelledby="batch-rating-label" hidden></div>
+                  </section>
+                  <section class="exploration-edit-section">
+                    <div class="exploration-section-heading">
+                      <h3 id="batch-note-label">Personal notes</h3>
+                      <button id="batch-note-edit" type="button" aria-label="Edit personal notes" aria-expanded="false" aria-controls="batch-note-fields">Edit</button>
+                    </div>
+                    <p id="batch-note-text" class="exploration-note-text"></p>
+                    <div id="batch-note-fields" hidden>
+                      <textarea id="batch-note" aria-labelledby="batch-note-label" rows="3"></textarea>
+                      <p>The saved note will apply to all selected stretches.</p>
+                    </div>
+                  </section>
+                </div>
+              </div>
+              <div id="batch-actions" hidden>
+                <p id="batch-overwrites" role="status"></p>
+                <div class="road-editor-actions">
+                  <button id="batch-apply" type="submit" disabled>Apply</button>
+                </div>
+              </div>
+            </form>
           </div>
           <button type="button" id="road-cancel-stretch" hidden>Cancel segment selection</button>
           <button type="button" id="road-retry" hidden>Retry loading atlas</button>

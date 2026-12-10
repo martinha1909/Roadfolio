@@ -1,6 +1,6 @@
 import type { MappedRoad, Road, RoadEdits } from './road';
 import type { Coordinates } from './geography';
-import type { AtlasRatings, RatingEdit } from './road-rating';
+import type { AtlasRatings, BatchRatingEdit, RatingEdit } from './road-rating';
 import type { PersonalPlace } from './personal-place';
 import type { DriveOnRoad, DriveRecord, NewDrive } from './drive-history';
 import type { RoadReference } from './road-selection';
@@ -51,6 +51,7 @@ export const atlasClient = {
   list: () => request<Road[]>('/roads'),
   ratings: () => request<AtlasRatings>('/roads/ratings'),
   saveRating: (edit: RatingEdit) => request<AtlasRatings>('/roads/ratings', 'PUT', edit),
+  saveBatchRating: (edit: BatchRatingEdit) => request<AtlasRatings>('/roads/ratings/batch', 'PUT', edit),
   drives: ({ id, point: [lon, lat], roadVersion, sourceRevision }: RoadReference, signal: AbortSignal) => {
     const query = new URLSearchParams({ road: id, lon: String(lon), lat: String(lat), version: String(roadVersion) });
     if (sourceRevision !== undefined) query.set('source', sourceRevision);

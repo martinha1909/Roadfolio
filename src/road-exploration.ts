@@ -1,6 +1,7 @@
 import { Marker, type Map as MapLibreMap, type MapMouseEvent } from 'maplibre-gl';
 import { atlasClient, AtlasRequestError } from './atlas-client';
 import { dividedRoadSections, type RoadSplit } from './divided-road';
+import { uncoveredDriveRanges } from './drive-history';
 import { initDriveHistory } from './drive-history-editor';
 import { positionRoadLines, type Coordinates } from './geography';
 import { snapRoadEndpoint } from './road-drawing';
@@ -11,9 +12,10 @@ import {
 } from './road-rating';
 import {
   isValidRoadRange, isValidRoadSelection, minimumStretchLength, overlaps, roadRangeEpsilon, roadSectionAt, roadSplitSections,
-  sameLine, sectionRanges, wholeRoadRange, type RoadReference, type RoadSection, type RoadSelection, type RoadRange,
+  sameLine, sectionRanges, selectionRanges, wholeRoadRange, type RoadReference, type RoadSection, type RoadSelection, type RoadRange,
 } from './road-selection';
 import { roadLines, type Road } from './road';
+import { addRatingOptions } from './rating-options';
 
 type Handle = 'start' | 'end';
 type SelectionScope = 'whole' | 'stretch' | 'split';
@@ -97,23 +99,10 @@ export function initRoadExploration(
     callbacks.redraw();
   });
 
-  for (const name of Object.keys(ratingLevels) as RatingLevel[]) {
-    const { label, color } = ratingLevels[name];
-    const choice = document.createElement('button');
-    choice.type = 'button';
-    choice.value = name;
-    choice.className = 'rating-level';
-    const dot = document.createElement('span');
-    dot.className = 'rating-swatch';
-    dot.setAttribute('aria-hidden', 'true');
-    dot.style.setProperty('--rating-color', color);
-    choice.append(dot, label);
-    choice.addEventListener('click', () => {
-      level = name;
-      update();
-    });
-    options.append(choice);
-  }
+  addRatingOptions(options, name => {
+    level = name;
+    update();
+  });
 
   function setSnapshot(updated: AtlasRatings) {
     if (snapshot && updated.version < snapshot.version) return;
@@ -142,11 +131,15 @@ export function initRoadExploration(
     return ratingDirty() || history.dirty;
   }
 
-  function selection(): RoadSelection {
-    if (scope === 'whole') return { wholeRoad: true };
-    if (range.routeRanges) return { routeRanges: range.routeRanges };
-    const { from, to, paired } = range;
+  function sectionSelection(whole: boolean, section: RoadSection): RoadSelection {
+    if (whole) return { wholeRoad: true };
+    if (section.routeRanges) return { routeRanges: section.routeRanges };
+    const { from, to, paired } = section;
     return paired ? { ranges: [{ from, to }, paired] } : { range: { from, to } };
+  }
+
+  function selection(): RoadSelection {
+    return sectionSelection(scope === 'whole', range);
   }
 
   function formattedLength(section: RoadSection) {
@@ -380,8 +373,7 @@ export function initRoadExploration(
 
   function selectInitialStretch(road: Road, point: Coordinates, driven?: readonly RoadRange[]) {
     const { path, whole, section, divided } = selectionAt(road, point, driven);
-    const reference: RoadReference = { id: road.id, point, roadVersion: road.version,
-      sourceRevision: road.kind === 'mapped' ? road.sourceRevision : undefined };
+    const reference = roadReference(road, point);
     draft = { road, reference, path, divided, corridor: divided ? undefined : roadCorridor(road, path) };
     range = section ?? { from: 0, to: 0 };
     limits = range.paired && path.project(point).fraction >= range.paired.from ? range.paired : range;
@@ -395,6 +387,11 @@ export function initRoadExploration(
     reversed = false;
     editor = undefined;
     update();
+  }
+
+  function roadReference(road: Road, point: Coordinates): RoadReference {
+    return { id: road.id, point, roadVersion: road.version,
+      sourceRevision: road.kind === 'mapped' ? road.sourceRevision : undefined };
   }
 
   function open(road: Road, point: Coordinates) {
@@ -685,7 +682,35 @@ export function initRoadExploration(
   });
 
   return {
-    load, open, handleMapClick, syncHandles,
+    load, open, handleMapClick, syncHandles, setSnapshot,
+    get ratingsVersion() { return snapshot?.version; },
+    activeTarget() {
+      if (!draft || picking || (scope === 'split' && !sectionSelected)) return;
+      const selected = selection();
+      if (isValidRoadSelection(selected, draft.path)) {
+        return { road: draft.road, reference: draft.reference, selection: selected, drives: history.loadedRecords };
+      }
+    },
+    async targetAt(road: Road, point: Coordinates) {
+      const reference = roadReference(road, point);
+      const drives = await atlasClient.drives(reference, AbortSignal.timeout(22_000));
+      const { path, whole, section } = selectionAt(road, point, drives.flatMap(drive => drive.ranges));
+      if (!section) return;
+      const selection = sectionSelection(whole, section);
+      if (isValidRoadSelection(selection, path)) return { road, reference, selection, drives };
+    },
+    ratingState(road: Road, selection: RoadSelection) {
+      const selected = selectionRanges(selection);
+      const ratings = ratingRangesOnRoad(road, pieces).filter(rating => selected.some(range => overlaps(range, rating)));
+      const first = ratings[0];
+      const full = !!first && !uncoveredDriveRanges(selected, ratings).length;
+      return {
+        rated: !!first, full,
+        level: full && ratings.every(rating => rating.level === first.level) ? first.level : undefined,
+        note: !ratings.some(rating => rating.note) ? ''
+          : full && ratings.every(rating => rating.note === first.note) ? first.note : null,
+      };
+    },
     previewRoadSelection(road: Road, point: Coordinates) {
       const { path, section } = selectionAt(road, point);
       if (!section) return [];

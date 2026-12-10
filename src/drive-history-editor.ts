@@ -1,6 +1,13 @@
 import { atlasClient, AtlasRequestError, newAtlasId } from './atlas-client';
-import { driveCoverage, isDriveMonth, mergeDriveRanges, type DriveOnRoad } from './drive-history';
+import { driveCoverage, driveStatistics, isDriveMonth, mergeDriveRanges, type DriveOnRoad } from './drive-history';
 import { selectionRanges, type RoadReference, type RoadSelection } from './road-selection';
+
+export function populateDriveMonths(input: HTMLSelectElement) {
+  const format = new Intl.DateTimeFormat(undefined, { calendar: 'gregory', timeZone: 'UTC', month: 'long' });
+  for (let month = 1; month <= 12; month++) {
+    input.add(new Option(format.format(Date.UTC(2024, month - 1)), String(month).padStart(2, '0')));
+  }
+}
 
 export function initDriveHistory(
   panel: HTMLElement,
@@ -23,14 +30,8 @@ export function initDriveHistory(
   const dateFields = panel.querySelector<HTMLElement>('#drive-month-fields')!;
   const unknown = panel.querySelector<HTMLInputElement>('#drive-date-unknown')!;
   const save = panel.querySelector<HTMLButtonElement>('#drive-save')!;
-  const calendar = { calendar: 'gregory', timeZone: 'UTC' } as const;
-  const dateFormat = new Intl.DateTimeFormat(undefined, { ...calendar, month: 'long', year: 'numeric' });
-  const monthFormat = new Intl.DateTimeFormat(undefined, { ...calendar, month: 'long' });
   const numberFormat = new Intl.NumberFormat();
-  const format = (month: string) => dateFormat.format(new Date(`${month}-01T00:00:00Z`));
-  for (let month = 1; month <= 12; month++) {
-    monthInput.add(new Option(monthFormat.format(Date.UTC(2024, month - 1)), String(month).padStart(2, '0')));
-  }
+  populateDriveMonths(monthInput);
 
   let road: RoadReference | undefined;
   let pending: AbortController | undefined;
@@ -70,22 +71,19 @@ export function initDriveHistory(
         const coverage = driveCoverage(record, ranges, 'routeRanges' in selection!);
         return coverage ? [{ record, coverage }] : [];
       });
-    const full = shown.filter(({ coverage }) => coverage === 'full').map(({ record }) => record);
-    const minimum = full.some(record => record.inferred);
-    const visits = numberFormat.format(full.length);
+    const { count: times, minimum, month } = driveStatistics(records, selection);
+    const visits = numberFormat.format(times);
     count.textContent = minimum ? `${visits}+` : visits;
     if (minimum) count.setAttribute('aria-label', `At least ${visits}`);
     else count.removeAttribute('aria-label');
-    const latest = full[0]?.month;
-    last.textContent = !full.length ? '—' : latest && full.every(record => record.month !== null)
-      ? format(latest) : 'Not recorded';
+    last.textContent = formatDriveMonth(month);
     summary.textContent = error;
     toggle.disabled = !shown.length || !!edit;
     if (!shown.length) showHistory(false);
     const rows = shown.map(({ record, coverage }) => {
       const row = document.createElement('li');
       const text = document.createElement('div');
-      const label = record.month ? format(record.month) : 'Date not recorded';
+      const label = record.month ? formatDriveMonth(record.month) : 'Date not recorded';
       if (record.month) {
         const time = document.createElement('time');
         time.dateTime = record.month;
@@ -260,7 +258,14 @@ export function initDriveHistory(
       render();
     },
     get records(): readonly DriveOnRoad[] { return records ?? []; },
+    get loadedRecords() { return records; },
     get editing() { return !!edit; },
     get dirty() { return !!edit && pickedMonth() !== edit.initial; },
   };
+}
+
+const driveMonthFormat = new Intl.DateTimeFormat(undefined, { calendar: 'gregory', timeZone: 'UTC', month: 'long', year: 'numeric' });
+
+export function formatDriveMonth(month: string | null | undefined): string {
+  return month === undefined ? '—' : month === null ? 'Not recorded' : driveMonthFormat.format(new Date(`${month}-01T00:00:00Z`));
 }

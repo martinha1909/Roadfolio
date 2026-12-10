@@ -7,7 +7,7 @@ import { mapSelection } from './road-style';
 
 export type DrawingMode = 'points' | 'freehand' | 'pan' | 'stretch' | 'view';
 type RatingPreview = { color?: string; path?: ReturnType<typeof positionRoadLines>; splitPoints?: readonly number[]; paired?: RoadRange;
-  routeRanges?: RoadRange[]; targeting?: boolean };
+  routeRanges?: RoadRange[]; targeting?: boolean; candidateLines?: Coordinates[][] };
 const sourceId = 'roadfolio-road-draft';
 
 export function snapRoadEndpoint(
@@ -73,6 +73,9 @@ export function initRoadDrawing(
       if (points.length >= 2) features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: points },
         properties: roadPart ? { part: roadPart } : {} });
       else if (points.length) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: points[0] }, properties: {} });
+    }
+    for (const coordinates of rating?.candidateLines ?? []) {
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { part: 'preview' } });
     }
     if (rating?.path && rating.splitPoints) {
       for (const fraction of rating.splitPoints) {

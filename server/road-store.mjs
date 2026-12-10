@@ -133,6 +133,16 @@ export function openRoadStore(path) {
     return { ...row, inferred: Boolean(row.inferred) };
   }
 
+  function saveDriveRecord(id, month, { roadId, pieces }) {
+    if (insertDriveRecord(id, month, roadId, pieces)) return driveRecord(findDrive.get(id));
+    const existing = findDrive.get(id);
+    const saved = driveStretches.all(id);
+    if (existing.version === 1 && !existing.inferred && existing.month === month && saved.length === pieces.size
+        && saved.every(row => row.road_id === roadId && row.body === JSON.stringify(pieces.get(row.piece_key)))) {
+      return driveRecord(existing);
+    }
+  }
+
   function inferDrives(changes, previous = [], equivalent = new Map()) {
     const candidates = new Map(changes.filter(piece => piece.ratings.length).map(piece => [piece.key, piece]));
     if (!candidates.size) return;
@@ -200,7 +210,7 @@ export function openRoadStore(path) {
     updateRatings: (version, change, inferCoverage) => transaction(() => {
       const current = ratings();
       if (current.version !== version) return;
-      const changes = change(current.pieces);
+      const changes = change(current.pieces, saveDriveRecord);
       if (!changes.length) return current;
       if (inferCoverage) inferDrives(changes, current.pieces, inferCoverage(current.pieces));
       for (const piece of changes) {
@@ -220,16 +230,7 @@ export function openRoadStore(path) {
     },
     removePlace: (id, version) => deletePlace.run(id, version).changes === 1 || !findPlace.get(id),
     driveStretchesOnRoad: (id, keys) => listDriveStretches.all(JSON.stringify(keys), id),
-    saveDrive: (id, month, getStretches) => transaction(() => {
-      const { roadId, pieces } = getStretches();
-      if (insertDriveRecord(id, month, roadId, pieces)) return driveRecord(findDrive.get(id));
-      const existing = findDrive.get(id);
-      const saved = driveStretches.all(id);
-      if (existing.version === 1 && !existing.inferred && existing.month === month && saved.length === pieces.size
-          && saved.every(row => row.road_id === roadId && row.body === JSON.stringify(pieces.get(row.piece_key)))) {
-        return driveRecord(existing);
-      }
-    }),
+    saveDrive: (id, month, getStretches) => transaction(() => saveDriveRecord(id, month, getStretches())),
     editDriveMonth(id, version, month) {
       const saved = changeDriveMonth.get(month, month, id, version) ?? findDrive.get(id);
       if (saved?.version === version + 1 && saved.month === month) return driveRecord(saved);

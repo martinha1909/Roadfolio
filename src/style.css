@@ -554,20 +554,20 @@ input[type="checkbox"] {
   background: var(--rating-color, #818893);
 }
 
-#rating-options {
+.rating-options {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.2rem;
 }
 
-.road-editor #rating-options button {
+.road-editor .rating-options button {
   min-height: 2.2rem;
   padding-block: 0.25rem;
   font-size: 0.875rem;
   text-align: start;
 }
 
-.road-editor #rating-options button[aria-pressed="true"] {
+.road-editor .rating-options button[aria-pressed="true"] {
   border-color: var(--accent-border);
   background: var(--accent-soft);
   color: var(--accent-strong);
@@ -792,11 +792,11 @@ input[type="checkbox"] {
   outline: none;
 }
 
-.road-editor[data-mode="rating"] {
+.road-editor:is([data-mode="rating"], [data-mode="batch"]) {
   width: min(25rem, calc(100% - var(--edge-left) - var(--edge-right) - var(--tap-target) - 0.55rem));
 }
 
-.road-editor[data-mode="rating"] h2 {
+.road-editor:is([data-mode="rating"], [data-mode="batch"]) h2 {
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: 1.2rem;
@@ -1042,14 +1042,14 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
-.road-editor :is(#drive-history-toggle, .exploration-section-heading button) {
+.road-editor :is(.history-toggle, .exploration-section-heading button) {
   padding-inline: 0.35rem;
   border-color: transparent;
   background: transparent;
   color: var(--accent-strong);
 }
 
-#drive-history-toggle::before {
+.history-toggle::before {
   display: inline-block;
   width: 0.36rem;
   height: 0.36rem;
@@ -1060,23 +1060,22 @@ input[type="checkbox"] {
   content: '';
 }
 
-#drive-history-toggle[aria-expanded="true"]::before {
+.history-toggle[aria-expanded="true"]::before {
   transform: translateY(-0.18rem) rotate(45deg);
 }
 
-#road-rating,
-#road-rating-note {
+.exploration-edit-section {
   padding-bottom: 0.3rem;
   border-top: 1px solid var(--divider);
 }
 
-.road-editor #rating-current {
+.road-editor .exploration-current-rating {
   margin: 0 0 0.5rem;
   color: inherit;
   font-weight: 620;
 }
 
-.road-editor #rating-note-text {
+.road-editor .exploration-note-text {
   margin-top: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1167,6 +1166,44 @@ input[type="checkbox"] {
   min-height: 2rem;
 }
 
+#road-exploration[data-selection="multiple"] > :is(#road-rating-fields, .rating-placement-actions) {
+  display: none;
+}
+
+#batch-selection {
+  margin-block: 0.45rem;
+}
+
+#batch-stretches,
+#batch-history {
+  margin: 0.25rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+#batch-stretches li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--divider);
+  font-size: 0.875rem;
+}
+
+#batch-history li {
+  padding-block: 0.3rem;
+  border-bottom: 1px solid var(--divider);
+}
+
+#batch-history small {
+  display: block;
+  color: var(--muted);
+}
+
+#batch-apply {
+  width: 100%;
+}
+
 .rating-scope {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1217,14 +1254,14 @@ input[type="checkbox"] {
   margin-inline-start: auto;
 }
 
-.road-editor :is(#road-finish-shape, #road-save, #rating-save, #rating-note-save, #drive-save, #rating-done-splitting, #personal-place-save, #road-edit-choice:not(:disabled)),
+.road-editor :is(#road-finish-shape, #road-save, #rating-save, #rating-note-save, #drive-save, #batch-apply, #rating-done-splitting, #personal-place-save, #road-edit-choice:not(:disabled)),
 .map-status button {
   border-color: var(--accent);
   background: var(--accent);
   color: #fff;
 }
 
-.road-editor :is(#road-finish-shape, #road-save, #rating-save, #rating-note-save, #drive-save, #rating-done-splitting, #personal-place-save, #road-edit-choice):hover:not(:disabled),
+.road-editor :is(#road-finish-shape, #road-save, #rating-save, #rating-note-save, #drive-save, #batch-apply, #rating-done-splitting, #personal-place-save, #road-edit-choice):hover:not(:disabled),
 .map-status button:hover {
   border-color: var(--accent-strong);
   background: var(--accent-strong);
@@ -1570,7 +1607,7 @@ input[type="checkbox"] {
     max-height: min(40dvh, 14rem);
   }
 
-  .road-editor[data-mode="rating"] {
+  .road-editor:is([data-mode="rating"], [data-mode="batch"]) {
     --rating-panel-height: min(54dvh, 27rem);
     width: auto;
     max-height: var(--rating-panel-height);
@@ -1584,7 +1621,8 @@ input[type="checkbox"] {
     margin-block: 0.3rem 0.4rem;
   }
 
-  #road-rating-fields {
+  #road-rating-fields,
+  #road-batch {
     display: flex;
     flex-direction: column;
     max-height: calc(var(--rating-panel-height) - 4.5rem);

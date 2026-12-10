@@ -7,8 +7,8 @@ import { isPlaceDetails } from '../src/personal-place.ts';
 import { createMappedLookup } from './mapped-roads.mjs';
 import { openRoadStore } from './road-store.mjs';
 import { namedRoadQuery, numberedRoadQuery } from '../src/road-search.ts';
-import { applyRating, maxRatingNoteLength, ratingLevels, ratingRoadPieces } from '../src/road-rating.ts';
-import { isValidRoadSelection, rangeOnPiece, rangeOnRoad, roadSelectionPieces, sameLine, selectionRanges } from '../src/road-selection.ts';
+import { applyRating, maxBatchRatingStretches, maxRatingNoteLength, ratingLevels, ratingRoadPieces } from '../src/road-rating.ts';
+import { isValidRoadSelection, overlaps, rangeOnPiece, rangeOnRoad, roadSelectionPieces, sameLine, selectionRanges } from '../src/road-selection.ts';
 
 const mappedRoadId = /^mapped-([1-9][0-9]{0,14})$/;
 const identityId = /^mapped-(?:road|route)-[1-9][0-9]{0,14}$/;
@@ -91,8 +91,25 @@ function withLegacyEdits(road, store) {
   return inherited.length || stretches.length ? { ...road, inherited, stretches } : road;
 }
 
-function ratingChanges(road, edit, saved) {
-  const current = new Map(saved.map(piece => [piece.key, piece]));
+function validRating(value) {
+  return value && Object.hasOwn(ratingLevels, value.level) && (value.note === undefined || validNote(value.note));
+}
+
+function validNote(note) {
+  return typeof note === 'string' && note.length <= maxRatingNoteLength;
+}
+
+function isSelectionObject(selection) {
+  return selection && typeof selection === 'object' && !Array.isArray(selection)
+    && Object.keys(selection).every(key => ['wholeRoad', 'range', 'ranges', 'routeRanges'].includes(key));
+}
+
+function validSelection(road, selection) {
+  return (!('routeRanges' in selection) || !!road.route)
+    && isValidRoadSelection(selection, positionRoadLines(roadLines(road)));
+}
+
+function ratingChanges(road, edit, current) {
   const changes = [];
   const selected = selectionRanges(edit);
   for (const positioned of ratingRoadPieces(road)) {
@@ -106,7 +123,15 @@ function ratingChanges(road, edit, saved) {
     const localRanges = selected.map(range => rangeOnPiece(range, positioned)).filter(Boolean);
     if (!localRanges.length) continue;
     if (changed) throw new RequestError(409, 'This stretch has ratings on an older road line. Review them before saving.');
-    const ratings = localRanges.reduce((ratings, range) => applyRating(ratings, range, edit.value), previous?.ratings ?? []);
+    const ratings = localRanges.reduce((ratings, range) => {
+      if (edit.note === undefined) return applyRating(ratings, range, edit.value);
+      if (uncoveredDriveRanges([range], ratings).length) {
+        throw new RequestError(400, 'Choose a rating before adding notes to unrated stretches.');
+      }
+      return ratings.filter(rating => overlaps(rating, range)).reduce((updated, rating) => applyRating(updated, {
+        from: Math.max(range.from, rating.from), to: Math.min(range.to, rating.to),
+      }, { level: rating.level, note: edit.note }), ratings);
+    }, previous?.ratings ?? []);
     if (JSON.stringify(ratings) !== JSON.stringify(previous?.ratings ?? [])) {
       const updated = { ...piece, ratings };
       changes.push(updated);
@@ -188,23 +213,82 @@ export function roadApi() {
         if (range !== undefined || ranges !== undefined || routeRanges !== undefined || wholeRoad !== undefined || value !== undefined) {
           throw new RequestError(400, 'Removing older ratings must be a separate action.');
         }
-      } else if (clearOldGeometry !== undefined
-          || (value !== null && (!value || !Object.hasOwn(ratingLevels, value.level)
-            || (value.note !== undefined && (typeof value.note !== 'string' || value.note.length > maxRatingNoteLength))))) {
+      } else if (clearOldGeometry !== undefined || (value !== null && !validRating(value))) {
         throw new RequestError(400, 'Choose a valid rating for the whole road or a stretch.');
       }
       const road = await getRoad(id, point);
       let selectedRoad;
       const updated = store.updateRatings(edit.version, pieces => {
         const current = currentRoad(road, edit);
-        if (!clearOldGeometry && ((routeRanges && !current.route) || !isValidRoadSelection(edit, positionRoadLines(roadLines(current))))) {
+        if (!clearOldGeometry && !validSelection(current, edit)) {
           throw new RequestError(400, wholeRoad ? 'This road has no ratable geometry.' : 'Choose endpoints on a continuous part of the road.');
         }
         selectedRoad = current;
         return ratingChanges(current, {
           ...edit, value: value ? { level: value.level, note: value.note?.trim() } : value,
-        }, pieces);
+        }, new Map(pieces.map(piece => [piece.key, piece])));
       }, value && (previous => equivalentDriveCoverage(selectedRoad, previous)));
+      if (!updated) throw new RequestError(409, 'Ratings changed on another device. Review the refreshed ratings before saving.');
+      return updated;
+    }
+
+    async function editBatchRatings(request) {
+      const { version, targets, value, note, driveMonth } = await readEdit(request, ['version', 'targets', 'value', 'note', 'driveMonth'], 'batch');
+      const addingDrive = driveMonth !== undefined;
+      if ((!addingDrive && !value && note === undefined) || (value !== undefined && !validRating(value))
+          || (note !== undefined && (value !== undefined || !validNote(note)))
+          || (addingDrive && !isDriveMonth(driveMonth))
+          || !Array.isArray(targets) || targets.length < 1 || targets.length > maxBatchRatingStretches
+          || targets.some(target => !target || !isRoadReference(target.road) || !isSelectionObject(target.selection)
+            || (addingDrive ? typeof target.driveId !== 'string' || !addedRoadId.test(target.driveId) : target.driveId !== undefined))
+          || (addingDrive && new Set(targets.map(target => target.driveId)).size !== targets.length)) {
+        throw new RequestError(400, 'Choose valid stretches and a rating or drive to apply.');
+      }
+      const loaded = new Map();
+      for (const { road } of targets) {
+        if (!loaded.has(road.id)) loaded.set(road.id, getRoad(road.id, road.point));
+      }
+      const roads = new Map(await Promise.all([...loaded].map(async ([id, road]) => [id, await road])));
+      const selectedRoads = new Map();
+      const updated = store.updateRatings(version, (previous, saveDrive) => {
+        const ratings = new Map(previous.map(piece => [piece.key, piece]));
+        const changes = new Map();
+        const coverage = new Map();
+        for (const { road, selection, driveId } of targets) {
+          const current = currentRoad(roads.get(road.id), road);
+          if (!validSelection(current, selection)) throw new RequestError(400, 'A selected stretch is no longer valid.');
+          selectedRoads.set(current.id, current);
+          const pieces = drivePieces(roadSelectionPieces(current), selectionRanges(selection));
+          for (const [key, piece] of pieces) {
+            const earlier = coverage.get(key);
+            if (earlier && (!sameLine(earlier.line, piece.line)
+                || piece.ranges.some(range => earlier.ranges.some(saved => overlaps(range, saved))))) {
+              throw new RequestError(400, 'Two selected stretches cover the same road. Remove one and try again.');
+            }
+            coverage.set(key, { line: piece.line, ranges: [...(earlier?.ranges ?? []), ...piece.ranges] });
+          }
+          if (addingDrive && !saveDrive(driveId, driveMonth, { roadId: current.id, pieces })) {
+            throw new RequestError(409, 'A drive changed on another device. Review the selection before saving.');
+          }
+          if (value || note !== undefined) {
+            const edit = value ? { ...selection, value: { level: value.level, note: value.note?.trim() } }
+              : { ...selection, note: note.trim() };
+            for (const piece of ratingChanges(current, edit, ratings)) changes.set(piece.key, piece);
+          }
+        }
+        return [...changes.values()];
+      }, value && !addingDrive && (previous => {
+        const equivalent = new Map();
+        for (const road of selectedRoads.values()) {
+          for (const [key, piece] of equivalentDriveCoverage(road, previous)) {
+            const earlier = equivalent.get(key);
+            if (!earlier || sameLine(earlier.line, piece.line)) {
+              equivalent.set(key, { line: piece.line, ranges: [...(earlier?.ranges ?? []), ...piece.ranges] });
+            }
+          }
+        }
+        return equivalent;
+      }));
       if (!updated) throw new RequestError(409, 'Ratings changed on another device. Review the refreshed ratings before saving.');
       return updated;
     }
@@ -235,14 +319,13 @@ export function roadApi() {
     }
 
     async function createDrive(id, month, reference, selection) {
-      if (!isRoadReference(reference) || !selection || typeof selection !== 'object'
-          || Object.keys(selection).some(key => !['wholeRoad', 'range', 'ranges', 'routeRanges'].includes(key))) {
+      if (!isRoadReference(reference) || !isSelectionObject(selection)) {
         throw new RequestError(400, 'Choose the road stretch you drove.');
       }
       const road = await getRoad(reference.id, reference.point);
       return store.saveDrive(id, month, () => {
         const current = currentRoad(road, reference);
-        if ((selection.routeRanges && !current.route) || !isValidRoadSelection(selection, positionRoadLines(roadLines(current)))) {
+        if (!validSelection(current, selection)) {
           throw new RequestError(400, 'Choose the road stretch you drove.');
         }
         return { roadId: current.id, pieces: drivePieces(roadSelectionPieces(current), selectionRanges(selection)) };
@@ -315,6 +398,10 @@ export function roadApi() {
     atlasEndpoint('/api/roads', async (request, response, url) => {
       const id = url.pathname.slice(1);
       const method = request.method;
+      if (id === 'ratings/batch') {
+        if (method === 'PUT') return reply(response, 200, await editBatchRatings(request));
+        throw new RequestError(405, 'Unsupported batch rating operation.');
+      }
       if (id === 'ratings') {
         if (method === 'GET') return reply(response, 200, store.ratings());
         if (method === 'PUT') return reply(response, 200, await editRatings(request));
